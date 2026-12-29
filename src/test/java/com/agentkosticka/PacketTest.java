@@ -155,8 +155,8 @@ class PacketTest {
     @Test
     void timedMovementAndManualHoldDoNotDuplicate() {
         Session s = new Session(TIMED);
-        var a = new ServerboundMovePlayerPacket.Pos(7, 9, 11, true);
-        var b = new ServerboundMovePlayerPacket.Rot(-900, 45, true);
+        var a = Movement.pos(7, 9, 11);
+        var b = Movement.rot(-900, 45);
         var first = s.channel.writeAndFlush(a);
         s.advance(DelayHandler.DELAY / 2);
         var second = s.channel.writeAndFlush(b);

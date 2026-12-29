@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 
 @Mixin(LevelRenderer.class)
 abstract class RenderGhost {
-    @ModifyExpressionValue(method = "renderLevel", at = @At(value = "INVOKE",
+    @ModifyExpressionValue(method = RenderTarget.METHOD, at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/multiplayer/ClientLevel;entitiesForRendering()Ljava/lang/Iterable;"))
     private Iterable<Entity> delayPackets$ghost(Iterable<Entity> original) {
         return Ghost.render(original);
