@@ -5,7 +5,6 @@ import com.mojang.blaze3d.platform.InputConstants;
 import io.netty.channel.Channel;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
-import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -13,7 +12,6 @@ import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
-import org.lwjgl.glfw.GLFW;
 
 import java.nio.file.Path;
 
@@ -31,16 +29,16 @@ public final class PacketDelayClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        out = register("hold.outgoing", GLFW.GLFW_KEY_R);
-        in = register("hold.incoming", GLFW.GLFW_KEY_CAPS_LOCK);
-        blocks = register("disable.bu", GLFW.GLFW_KEY_INSERT);
-        entities = register("disable.eu", GLFW.GLFW_KEY_END);
-        timed = register("delay.outgoing", GLFW.GLFW_KEY_UNKNOWN);
+        out = register("hold.outgoing", InputConstants.KEY_R);
+        in = register("hold.incoming", InputConstants.KEY_CAPSLOCK);
+        blocks = register("disable.bu", InputConstants.KEY_INSERT);
+        entities = register("disable.eu", InputConstants.KEY_END);
+        timed = register("delay.outgoing", InputConstants.UNKNOWN.getValue());
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
     }
 
     private KeyMapping register(String action, int code) {
-        return KeyBindingHelper.registerKeyBinding(new KeyMapping("key.delaypackets.keybinding." + action,
+        return ClientPlatform.register(new KeyMapping("key.delaypackets.keybinding." + action,
                 InputConstants.Type.KEYSYM, code, KeyCategory.VALUE));
     }
 
@@ -55,7 +53,7 @@ public final class PacketDelayClient implements ClientModInitializer {
             return;
         }
         if (handler != null && handler.resetRequested()) {
-            if (SETTINGS.chatFeedback) owner.displayClientMessage(Component.translatable("delaypackets.reset"), false);
+            if (SETTINGS.chatFeedback) ClientPlatform.message(owner, Component.translatable("delaypackets.reset"));
             detach();
             waitForRelease = true;
         }
@@ -99,8 +97,8 @@ public final class PacketDelayClient implements ClientModInitializer {
         while (key.consumeClick()) clicks++;
         boolean value = Controls.active(mode == Settings.Mode.TOGGLE, previous, key.isDown(), clicks);
         if (value != previous && SETTINGS.chatFeedback) {
-            owner.displayClientMessage(Component.translatable(value ? "delaypackets.on" : "delaypackets.off",
-                    Component.translatable(key.getName())), false);
+            ClientPlatform.message(owner, Component.translatable(value ? "delaypackets.on" : "delaypackets.off",
+                    Component.translatable(key.getName())));
         }
         return value;
     }

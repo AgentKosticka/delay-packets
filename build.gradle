@@ -1,6 +1,12 @@
 plugins {
-    id 'net.fabricmc.fabric-loom-remap' version '1.20.2'
+    id 'net.fabricmc.fabric-loom-remap' version '1.20.2' apply false
+    id 'net.fabricmc.fabric-loom' version '1.20.2' apply false
 }
+
+// Minecraft 26.1 and later ship with official class names.
+def unobfuscated = !minecraft_version.startsWith('1.')
+apply plugin: (unobfuscated ? 'net.fabricmc.fabric-loom' : 'net.fabricmc.fabric-loom-remap')
+def modDependency = unobfuscated ? 'implementation' : 'modImplementation'
 
 def targets = file('versions.csv').readLines().drop(1).collectEntries {
     def (mc, jdk, api, menu, cloth) = it.split(',')
@@ -24,6 +30,9 @@ def movement = since('1.21.2') ? 'collision' : 'ground'
 sourceSets.main.java.srcDir "src/compat/renderer/${renderer}"
 sourceSets.test.java.srcDir "src/compat/movement/${movement}"
 
+def platform = unobfuscated ? 'modern' : 'legacy'
+sourceSets.main.java.srcDir "src/compat/platform/${platform}"
+
 def keyCategory = since('1.21.11') ? 'identifier' : since('1.21.9') ? 'category' : 'legacy'
 sourceSets.main.java.srcDir "src/compat/keys/${keyCategory}"
 
@@ -39,11 +48,11 @@ loom { clientOnlyMinecraftJar() }
 
 dependencies {
     minecraft "com.mojang:minecraft:${minecraft_version}"
-    mappings loom.officialMojangMappings()
-    modImplementation "net.fabricmc:fabric-loader:${loader_version}"
-    modImplementation "net.fabricmc.fabric-api:fabric-api:${target.api}"
-    modImplementation("com.terraformersmc:modmenu:${target.menu}") { transitive = false }
-    modImplementation("me.shedaniel.cloth:cloth-config-fabric:${target.cloth}") {
+    if (!unobfuscated) mappings loom.officialMojangMappings()
+    add(modDependency, "net.fabricmc:fabric-loader:${loader_version}")
+    add(modDependency, "net.fabricmc.fabric-api:fabric-api:${target.api}")
+    add(modDependency, "com.terraformersmc:modmenu:${target.menu}") { transitive = false }
+    add(modDependency, "me.shedaniel.cloth:cloth-config-fabric:${target.cloth}") {
         exclude group: 'net.fabricmc.fabric-api'
     }
     testImplementation 'org.objenesis:objenesis:3.4'
@@ -64,7 +73,7 @@ if (providers.gradleProperty('clientTest').isPresent()) {
     sourceSets.main.java.srcDir 'src/clientTest/java'
     def renderTest = since('1.21.9') ? 'extract' : 'render'
     sourceSets.main.java.srcDir "src/compat/testRender/${renderTest}"
-    def world = since('1.21.11') ? 'rules' : since('1.21.2') ? 'lookup' : since('1.20.3') ? 'parent' : 'original'
+    def world = unobfuscated ? 'difficulty' : since('1.21.11') ? 'rules' : since('1.21.2') ? 'lookup' : since('1.20.3') ? 'parent' : 'original'
     sourceSets.main.java.srcDir "src/compat/world/${world}"
     processResources {
         inputs.property 'clientTest', true
@@ -77,13 +86,13 @@ if (providers.gradleProperty('clientTest').isPresent()) {
     }
     // A separate test mod for exercising the release jar in a production Fabric instance.
     jar {
-        archiveClassifier = 'probe-dev'
+        archiveClassifier = unobfuscated ? 'probe' : 'probe-dev'
         eachFile { f ->
             if (!f.path.startsWith("com/agentkosticka/ClientTest") && !f.path.endsWith("RenderProbe.class") && !f.file.toPath().startsWith(file("src/clientTest/resources").toPath())) f.exclude()
         }
         from 'src/clientTest/resources'
     }
-    remapJar { archiveClassifier = 'probe' }
+    if (!unobfuscated) remapJar { archiveClassifier = 'probe' }
     loom.runs.client {
         runDir "build/test-client/${minecraft_version}"
         vmArgs '-Xmx2G', '-Djava.awt.headless=true'
