@@ -25,5 +25,13 @@
   "delaypackets.sim.memory.tip": "Estimated queued data. 0 removes this budget; heap safeguards remain.",
   "delaypackets.sim.loss.tip": "Each sampled loss adds a 200 ms retry. Messages stay in order. 25 failed retries pause the simulation.",
   "delaypackets.sim.invalid.loss": "Enter a number from 0 to 100.",
-  "delaypackets.sim.paused": "[Delay Packets] %s. Simulation paused; save settings to resume."
+  "delaypackets.sim.paused": "[Delay Packets] %s. Simulation paused; save settings to resume.",
+  "delaypackets.sim.buffers": "Buffer limits",
+  "delaypackets.sim.ghosts": "Ghosts",
+  "delaypackets.sim.player.ghost": "Player ghost",
+  "delaypackets.sim.player.opacity": "Player opacity",
+  "delaypackets.sim.player.tip": "Last movement sent to the server. Server corrections may differ.",
+  "delaypackets.sim.server.ghost": "Server ghosts",
+  "delaypackets.sim.server.opacity": "Server opacity",
+  "delaypackets.sim.server.tip": "Received entity and block changes waiting in the incoming buffer. Singleplayer only."
 }

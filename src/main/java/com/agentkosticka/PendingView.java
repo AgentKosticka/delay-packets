@@ -11,7 +11,7 @@ public final class PendingView {
     public static boolean allowed(Minecraft client) {
         var server = client.getSingleplayerServer();
         return server != null && !server.isPublished() && client.player != null && client.level != null
-                && PacketDelayClient.SETTINGS.showPending;
+                && GhostAppearance.serverAlpha() > 0;
     }
     public static List<Packet<?>> packets(Minecraft client) {
         return allowed(client) && world == client.level ? packets : List.of();

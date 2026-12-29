@@ -1,15 +1,17 @@
 package com.agentkosticka.mixin;
 
 import com.agentkosticka.Ghost;
+import com.agentkosticka.GhostAppearance;
+import com.agentkosticka.GhostLayerCollector;
 import com.agentkosticka.GhostRenderState;
-import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.model.Model;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
+import net.minecraft.client.renderer.entity.layers.RenderLayer;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
@@ -28,7 +30,7 @@ abstract class GhostOpacity {
 
     @Inject(method = "extractRenderState(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;F)V", at = @At("TAIL"))
     private void mark(LivingEntity entity, LivingEntityRenderState state, float partial, CallbackInfo ci) {
-        if (Ghost.isGhost(entity)) GhostRenderState.mark(state);
+        if (Ghost.isGhost(entity)) GhostRenderState.mark(state, GhostAppearance.playerAlpha());
     }
 
     @WrapOperation(method = "submit(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V",
@@ -38,16 +40,16 @@ abstract class GhostOpacity {
                              Operation<Void> original) {
         if (state instanceof LivingEntityRenderState living && GhostRenderState.isGhost(living)) {
             type = RenderTypes.entityTranslucent(getTextureLocation(living));
-            color = 0x80000000 | (color & 0x00ffffff);
+            color = GhostAppearance.tint(color, GhostRenderState.alpha(living));
         }
         original.call(collector, model, state, poses, type, light, overlay, color, uv, outline);
     }
 
-    @ModifyExpressionValue(method = "submit(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V",
-            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/entity/LivingEntityRenderer;shouldRenderLayers(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;)Z"))
-    private boolean layers(boolean original, @Local(argsOnly = true) LivingEntityRenderState state) {
-        // Armour and held-item layer submissions have their own opaque pipelines.
-        // Leave them out until they can share the ghost alpha.
-        return original && !GhostRenderState.isGhost(state);
+    @WrapOperation(method = "submit(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V",
+            at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/entity/layers/RenderLayer;submit(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;ILnet/minecraft/client/renderer/entity/state/EntityRenderState;FF)V"))
+    private void layers(RenderLayer<?, ?> layer, PoseStack poses, SubmitNodeCollector collector, int light,
+                        EntityRenderState state, float yaw, float pitch, Operation<Void> original) {
+        if (GhostRenderState.isGhost(state)) collector = new GhostLayerCollector(collector, GhostRenderState.alpha(state));
+        original.call(layer, poses, collector, light, state, yaw, pitch);
     }
 }

@@ -1,6 +1,7 @@
 package com.agentkosticka.mixin;
 
 import com.agentkosticka.Ghost;
+import com.agentkosticka.GhostAppearance;
 import com.agentkosticka.GhostRenderState;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.state.ArmedEntityRenderState;
@@ -20,7 +21,7 @@ abstract class GhostFinalState {
     private void ghost(Entity entity, float partial, CallbackInfoReturnable<EntityRenderState> cir) {
         if (!Ghost.isGhost(entity)) return;
         EntityRenderState state = cir.getReturnValue();
-        GhostRenderState.mark(state);
+        GhostRenderState.mark(state, GhostAppearance.playerAlpha());
         if (state instanceof ArmedEntityRenderState armed) {
             float swing = Ghost.swingProgress();
             if (swing > 0) {

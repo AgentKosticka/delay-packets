@@ -18,20 +18,20 @@ The release table covers every stable Minecraft release from 1.19.4 through 26.4
 
 ## Network simulation (26.4.1 test build)
 
-In Mod Menu, open Delay Packets → Configure → Network simulation. Both directions have a delay in milliseconds (0–5000) and loss percentage (0–100, decimals accepted). Save to apply. Disable the simulation to retain the values without using them. The General tab also edits the five original keybinds in Minecraft's options.
+In Mod Menu, open Delay Packets → Configure → Network simulation. Both directions have a delay in milliseconds (0–5000) and loss percentage (0–100, decimals accepted). Save to apply. Disable the simulation to retain the values without using them. **Buffer limits** holds the per-direction message and memory caps. **Ghosts** has separate toggles and opacity sliders (0–100%, default 50%) for player and server previews. General edits the five original Minecraft keybinds.
 
 The percentage controls simulate TCP-style retries at the decoded message level. Each sampled loss adds 200 ms; a later message cannot overtake the retrying message. After 25 failed retries, the simulation releases the backlog and pauses. The separate block/entity discard shortcuts still permanently discard selected updates.
 
-The player ghost uses the last delivered movement, interpolated across ticks. On 26.4.1 it has translucent skin and skin overlays, moving limbs and a delayed punch animation; separate armour and held-item layers are omitted rather than drawn opaque. It disappears within 0.1 block of the real player.
+The player ghost follows the last movement sent to the server, interpolated across ticks. A server correction may differ from that estimate. It disappears within 0.1 block of the real player. Skin overlays, ordinary armor and held-item geometry, and walking animations share the configured opacity. Unhandled custom geometry and glint are omitted; emissive/scrolling layers use normal depth-tested translucency.
 
-In unpublished single-player worlds, the pending-updates overlay shows already-received movements of known, visible living entities and translucent baked block geometry for loaded blocks with pending changes. Other entity types and block models that cannot be drawn use tinted markers; red marks block removals. It does not show hidden entities, unopened chunks, new spawns, arbitrary metadata, or block-entity contents. The actual entities and chunks are not modified by the overlay.
+In unpublished single-player worlds, server ghosts show already-received movements of known, visible living entities and translucent block geometry for loaded blocks. Both incoming hold and timed delay update these previews continuously, including when switching between them. Textured mob layers such as slime shells, pumpkins, wool, collars, markings and ordinary equipment share the server ghost opacity. Other entity types and block models that cannot be drawn use tinted markers; red marks block removals. It does not show hidden entities, unopened chunks, new spawns, arbitrary metadata, or block-entity contents. The actual entities and chunks are not modified by the overlay. Rendered previews are limited to 128 nearby known entities and 256 recent loaded block positions.
 
 ## Controls
 
 | Default | Action |
 | --- | --- |
 | Hold R | Queue outgoing gameplay packets. The ghost marks your position when the hold began. |
-| Hold Caps Lock | Queue incoming gameplay packets. |
+| Hold Caps Lock | Queue incoming gameplay packets. Server ghosts show received updates while the queue is held in singleplayer. |
 | Insert | Toggle discarding block and chunk updates. |
 | End | Toggle discarding entity updates. |
 | Unbound | Hold to delay outgoing traffic by one second. The ghost follows released movement. |

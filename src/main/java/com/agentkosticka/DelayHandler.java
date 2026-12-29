@@ -52,14 +52,21 @@ final class DelayHandler extends ChannelDuplexHandler {
 
     private volatile java.util.List<Packet<?>> pending = java.util.List.of();
     private volatile int pendingCount;
+    private long incomingGeneration;
+    private long publishedGeneration = -1;
 
     void publishPending() {
         pendingCount = incoming.size();
+        if (publishedGeneration == incomingGeneration) return;
+        // A prefix cannot reconstruct relative movement once a long hold outgrows it.
+        // The queue's emergency count/heap limits also bound this reference-only snapshot.
         pending = incoming.stream().map(Read::packet)
                 .filter(p -> p instanceof ClientboundBundlePacket || PacketRules.entity(p) || PacketRules.block(p))
-                .limit(2048).toList();
+                .toList();
+        publishedGeneration = incomingGeneration;
     }
 
+    void clearPendingSnapshot() { pending = java.util.List.of(); publishedGeneration = -1; }
     java.util.List<Packet<?>> pendingSnapshot() { return pending; }
     int pendingCount() { return pendingCount; }
 
@@ -105,7 +112,7 @@ final class DelayHandler extends ChannelDuplexHandler {
         }
         Controls before = controls;
         controls = next;
-        if (!before.delaying() && next.delaying()) position = start;
+        if (!before.trackingPlayerGhost() && next.trackingPlayerGhost()) position = start;
         if (before.holdOut() != next.holdOut() || before.network().outgoingNanos(before.timed())
                 != next.network().outgoingNanos(next.timed())
                 || before.network().outgoingLossPercent() != next.network().outgoingLossPercent()) drainOutgoing();
@@ -115,7 +122,7 @@ final class DelayHandler extends ChannelDuplexHandler {
         String exceeded = next.network().buffers().exceeded(true, incoming.size(), inCost);
         if (exceeded == null) exceeded = next.network().buffers().exceeded(false, outgoing.size(), outCost);
         if (exceeded != null) { tripSafety(exceeded); return; }
-        if (!next.delaying()) position = null;
+        if (!next.trackingPlayerGhost()) position = null;
         if (!next.holdIn() && !next.holdOut()) cancelWatchdog();
         else if (watchdog == null) watchdog = context.executor().schedule(
                 () -> tripSafety("15 s manual hold limit reached"), MAX_HOLD, TimeUnit.NANOSECONDS);
@@ -135,7 +142,7 @@ final class DelayHandler extends ChannelDuplexHandler {
                 long cost = cost(filtered);
                 String exceeded = controls.network().buffers().exceeded(true, incoming.size() + 1, inCost + cost);
                 if (exceeded == null) {
-                    incoming.addLast(new Read(filtered, clock.getAsLong(), retry, cost)); inCost += cost;
+                    incoming.addLast(new Read(filtered, clock.getAsLong(), retry, cost)); inCost += cost; incomingGeneration++;
                     if (!controls.holdIn() && incomingTimer == null) drainIncoming();
                     return;
                 }
@@ -163,6 +170,8 @@ final class DelayHandler extends ChannelDuplexHandler {
                 }
             }
         }
+        if (position != null && message instanceof ServerboundMovePlayerPacket move && !promise.isCancelled())
+            position = position.moved(move);
         ctx.write(message, promise);
     }
 
@@ -220,7 +229,7 @@ final class DelayHandler extends ChannelDuplexHandler {
             if (head.retry() < 0 && controls.network().incomingLossPercent() > 0) {
                 tripSafety("Incoming retransmission limit reached"); return;
             }
-            Read item = incoming.removeFirst(); inCost -= item.cost();
+            Read item = incoming.removeFirst(); inCost -= item.cost(); incomingGeneration++;
             context.fireChannelRead(item.packet()); read = true;
         }
         if (read && !closed) context.fireChannelReadComplete();
@@ -249,7 +258,7 @@ final class DelayHandler extends ChannelDuplexHandler {
             ReferenceCountUtil.release(write.packet()); write.promise().tryFailure(new ClosedChannelException());
         }
         outCost = inCost = 0;
-        pendingCount = 0; pending = java.util.List.of();
+        pendingCount = 0; clearPendingSnapshot(); incomingGeneration++;
     }
 
     @Override public void channelInactive(ChannelHandlerContext ctx) { closeQueues(); ctx.fireChannelInactive(); }

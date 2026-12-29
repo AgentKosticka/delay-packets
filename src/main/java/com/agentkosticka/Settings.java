@@ -16,6 +16,8 @@ final class Settings {
 
     boolean showClone = true;
     boolean showPending = true;
+    int playerGhostOpacity = 50;
+    int serverGhostOpacity = 50;
     boolean chatFeedback = true;
     Mode delayOutgoing = Mode.HOLD;
     Mode delayIncoming = Mode.HOLD;
@@ -40,6 +42,8 @@ final class Settings {
     }
 
     private void sanitizeNetwork() {
+        playerGhostOpacity = GhostAppearance.percent(playerGhostOpacity);
+        serverGhostOpacity = GhostAppearance.percent(serverGhostOpacity);
         var safe = new NetworkProfile(outgoingDelayMs, incomingDelayMs, outgoingLossPercent, incomingLossPercent);
         outgoingDelayMs = safe.outgoingDelayMs();
         incomingDelayMs = safe.incomingDelayMs();

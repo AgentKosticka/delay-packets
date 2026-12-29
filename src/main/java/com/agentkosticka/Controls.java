@@ -13,6 +13,8 @@ record Controls(boolean holdOut, boolean holdIn, boolean blocks, boolean entitie
         return holdOut || timed || network.outgoingDelayMs() > 0;
     }
 
+    boolean trackingPlayerGhost() { return delaying() || network.outgoingLossPercent() > 0; }
+    boolean previewIncoming() { return holdIn || network.incomingDelayMs() > 0 || network.incomingLossPercent() > 0; }
     boolean active() { return holdIn || holdOut || blocks || entities || timed || network.hasEffects(); }
 
     static boolean active(boolean toggle, boolean previous, boolean down, int clicks) {

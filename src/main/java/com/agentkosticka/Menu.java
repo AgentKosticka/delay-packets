@@ -35,12 +35,6 @@ public final class Menu implements ModMenuApi {
                         .setMin(0).setMax(100).setDefaultValue(0)
                         .setErrorSupplier(Cloth::finitePercent).setTooltip(text("loss.tip"))
                         .setSaveConsumer(value -> settings.outgoingLossPercent = value).build());
-                network.addEntry(entries.startIntField(text("out.messages"), settings.outgoingMessageLimit)
-                        .setMin(0).setMax(BufferLimits.HARD_MESSAGES).setDefaultValue(BufferLimits.DEFAULT_MESSAGES)
-                        .setTooltip(text("limit.tip")).setSaveConsumer(value -> settings.outgoingMessageLimit = value).build());
-                network.addEntry(entries.startIntField(text("out.memory"), settings.outgoingMemoryMiB)
-                        .setMin(0).setMax(BufferLimits.MAX_MIB).setDefaultValue(BufferLimits.DEFAULT_MIB)
-                        .setTooltip(text("memory.tip")).setSaveConsumer(value -> settings.outgoingMemoryMiB = value).build());
                 network.addEntry(entries.startTextDescription(text("in")).build());
                 network.addEntry(entries.startIntField(text("in.delay"), settings.incomingDelayMs)
                         .setMin(0).setMax(NetworkProfile.MAX_DELAY_MS).setDefaultValue(0)
@@ -49,18 +43,35 @@ public final class Menu implements ModMenuApi {
                         .setMin(0).setMax(100).setDefaultValue(0)
                         .setErrorSupplier(Cloth::finitePercent).setTooltip(text("loss.tip"))
                         .setSaveConsumer(value -> settings.incomingLossPercent = value).build());
-                network.addEntry(entries.startIntField(text("in.messages"), settings.incomingMessageLimit)
+                var buffers = builder.getOrCreateCategory(text("buffers"));
+                buffers.addEntry(entries.startTextDescription(text("out")).build());
+                buffers.addEntry(entries.startIntField(text("out.messages"), settings.outgoingMessageLimit)
+                        .setMin(0).setMax(BufferLimits.HARD_MESSAGES).setDefaultValue(BufferLimits.DEFAULT_MESSAGES)
+                        .setTooltip(text("limit.tip")).setSaveConsumer(value -> settings.outgoingMessageLimit = value).build());
+                buffers.addEntry(entries.startIntField(text("out.memory"), settings.outgoingMemoryMiB)
+                        .setMin(0).setMax(BufferLimits.MAX_MIB).setDefaultValue(BufferLimits.DEFAULT_MIB)
+                        .setTooltip(text("memory.tip")).setSaveConsumer(value -> settings.outgoingMemoryMiB = value).build());
+                buffers.addEntry(entries.startTextDescription(text("in")).build());
+                buffers.addEntry(entries.startIntField(text("in.messages"), settings.incomingMessageLimit)
                         .setMin(0).setMax(BufferLimits.HARD_MESSAGES).setDefaultValue(BufferLimits.DEFAULT_MESSAGES)
                         .setTooltip(text("limit.tip")).setSaveConsumer(value -> settings.incomingMessageLimit = value).build());
-                network.addEntry(entries.startIntField(text("in.memory"), settings.incomingMemoryMiB)
+                buffers.addEntry(entries.startIntField(text("in.memory"), settings.incomingMemoryMiB)
                         .setMin(0).setMax(BufferLimits.MAX_MIB).setDefaultValue(BufferLimits.DEFAULT_MIB)
                         .setTooltip(text("memory.tip")).setSaveConsumer(value -> settings.incomingMemoryMiB = value).build());
-                var general = builder.getOrCreateCategory(Component.literal("General"));
-                general.addEntry(entries.startBooleanToggle(Component.literal("Player ghost"), settings.showClone)
-                        .setDefaultValue(true).setSaveConsumer(value -> settings.showClone = value).build());
-                general.addEntry(entries.startBooleanToggle(Component.literal("Queued updates (singleplayer)"), settings.showPending)
-                        .setDefaultValue(true).setTooltip(Component.literal("Disabled on LAN and multiplayer servers."))
+                var ghosts = builder.getOrCreateCategory(text("ghosts"));
+                ghosts.addEntry(entries.startBooleanToggle(text("player.ghost"), settings.showClone)
+                        .setDefaultValue(true).setTooltip(text("player.tip"))
+                        .setSaveConsumer(value -> settings.showClone = value).build());
+                ghosts.addEntry(entries.startIntSlider(text("player.opacity"), settings.playerGhostOpacity, 0, 100)
+                        .setDefaultValue(50).setTextGetter(v -> Component.literal(v + "%"))
+                        .setSaveConsumer(value -> settings.playerGhostOpacity = value).build());
+                ghosts.addEntry(entries.startBooleanToggle(text("server.ghost"), settings.showPending)
+                        .setDefaultValue(true).setTooltip(text("server.tip"))
                         .setSaveConsumer(value -> settings.showPending = value).build());
+                ghosts.addEntry(entries.startIntSlider(text("server.opacity"), settings.serverGhostOpacity, 0, 100)
+                        .setDefaultValue(50).setTextGetter(v -> Component.literal(v + "%"))
+                        .setSaveConsumer(value -> settings.serverGhostOpacity = value).build());
+                var general = builder.getOrCreateCategory(Component.literal("General"));
                 general.addEntry(entries.startBooleanToggle(Component.literal("Chat messages"), settings.chatFeedback)
                         .setDefaultValue(true).setSaveConsumer(value -> settings.chatFeedback = value).build());
                 general.addEntry(entries.startEnumSelector(Component.literal("Outgoing hold mode"), Settings.Mode.class, settings.delayOutgoing)

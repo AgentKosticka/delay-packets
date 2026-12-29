@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "com.agentkosticka.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "client": ["RenderProbe", "SlimeRenderProbe", "SnowRenderProbe", "PendingRenderProbe", "GenericLayerRenderProbe"],
+  "injectors": { "defaultRequire": 1 }
+}

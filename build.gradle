@@ -97,12 +97,13 @@ if (providers.gradleProperty('clientTest').isPresent()) {
         }
     }
     // A separate test mod for exercising the release jar in a production Fabric instance.
+    def probeResources = since('26.4') ? 'src/compat/preview26-test/resources' : 'src/clientTest/resources'
     jar {
         archiveClassifier = unobfuscated ? 'probe' : 'probe-dev'
         eachFile { f ->
-            if (!f.path.startsWith("com/agentkosticka/ClientTest") && !f.path.endsWith("RenderProbe.class") && !f.file.toPath().startsWith(file("src/clientTest/resources").toPath())) f.exclude()
+            if (!f.path.startsWith("com/agentkosticka/ClientTest") && !f.path.endsWith("RenderProbe.class") && !f.file.toPath().startsWith(file(probeResources).toPath())) f.exclude()
         }
-        from 'src/clientTest/resources'
+        from probeResources
     }
     if (!unobfuscated) remapJar { archiveClassifier = 'probe' }
     loom.runs.client {

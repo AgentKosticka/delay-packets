@@ -14,7 +14,7 @@ final class ClientTestWorld {
         String name = "test-" + System.currentTimeMillis();
         client.createWorldOpenFlows().createFreshLevel(name,
                 new LevelSettings(name, GameType.CREATIVE,
-                        new LevelSettings.DifficultySettings(Difficulty.PEACEFUL, false, false),
+                        new LevelSettings.DifficultySettings(Difficulty.NORMAL, false, false),
                         true, WorldDataConfiguration.DEFAULT),
                 new WorldOptions(42L, false, false), access -> access.lookupOrThrow(Registries.WORLD_PRESET)
                         .getOrThrow(WorldPresets.FLAT).value().createWorldDimensions(), ClientTestScreens.current(client));

@@ -26,6 +26,7 @@ public final class PacketDelayClient implements ClientModInitializer {
     private Controls controls = Controls.OFF;
     private boolean waitForRelease;
     private Position start;
+    private boolean publishingPending;
     private long pausedAtRevision = -1;
 
     @Override
@@ -83,19 +84,26 @@ public final class PacketDelayClient implements ClientModInitializer {
                 read(timed, Settings.Mode.HOLD, controls.timed()),
                 pausedAtRevision == SETTINGS.networkRevision ? SETTINGS.network().withoutEffects() : SETTINGS.network());
         if (!next.equals(controls)) {
-            if (!controls.delaying() && next.delaying()) start = Position.of(owner);
+            if (!controls.trackingPlayerGhost() && next.trackingPlayerGhost()) start = Position.of(owner);
             if (handler == null) attach(current);
             DelayHandler target = handler;
             Position initial = start;
             channel.eventLoop().execute(() -> target.configure(next, initial));
             controls = next;
         }
-        if (handler != null && PendingView.allowed(client) && controls.network().incomingDelayMs() > 0) {
+        if (handler != null && PendingView.allowed(client) && controls.previewIncoming()) {
+            publishingPending = true;
             var target = handler;
             PendingView.set(target.pendingSnapshot());
             channel.eventLoop().execute(target::publishPending);
-        } else PendingView.set(java.util.List.of());
-        if (SETTINGS.showClone && controls.delaying()) {
+        } else {
+            PendingView.set(java.util.List.of());
+            if (publishingPending && handler != null) {
+                var target = handler; channel.eventLoop().execute(target::clearPendingSnapshot);
+            }
+            publishingPending = false;
+        }
+        if (GhostAppearance.playerAlpha() > 0 && controls.trackingPlayerGhost()) {
             Position sent = handler.position();
             Ghost.update(client, sent == null ? start : sent);
             Ghost.swingAt(handler.swingAt());
@@ -141,6 +149,7 @@ public final class PacketDelayClient implements ClientModInitializer {
     private void detach() {
         Ghost.clear();
         PendingView.set(java.util.List.of());
+        publishingPending = false;
         controls = Controls.OFF;
         start = null;
         if (handler == null) return;

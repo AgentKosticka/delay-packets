@@ -165,6 +165,43 @@ class NetworkSimulationTest {
         assertEquals(new BufferLimits(0,900,13,0),Settings.load(f).network().buffers());
     }
 
+    @Test void manualHoldSnapshotKeepsNewestUpdatesPastOldPrefix() {
+        var s = new Session(new Controls(false,true,false,false,false));
+        var pos = new net.minecraft.core.BlockPos(1,2,3);
+        var first = new net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket(pos,net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
+        var latest = new net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket(pos,net.minecraft.world.level.block.Blocks.GOLD_BLOCK.defaultBlockState());
+        for (int i=0;i<2300;i++) s.channel.writeInbound(first);
+        s.handler.publishPending();
+        var snapshot=s.handler.pendingSnapshot();
+        assertEquals(2300,snapshot.size());
+        s.handler.publishPending(); assertSame(snapshot,s.handler.pendingSnapshot(),"unchanged queue should not be recopied");
+        s.use(new Controls(false,true,false,false,false,new NetworkProfile(0,1000,0,0)));
+        s.channel.writeInbound(latest);
+        s.use(new Controls(false,true,false,false,false));
+        s.ms(1001); s.handler.publishPending();
+        assertEquals(2301,s.handler.pendingSnapshot().size());
+        assertSame(latest,s.handler.pendingSnapshot().getLast());
+        assertNull(s.channel.readInbound());
+        s.use(Controls.OFF);
+        for(int i=0;i<2300;i++) assertSame(first,s.channel.readInbound());
+        assertSame(latest,s.channel.readInbound());
+        s.handler.publishPending(); assertTrue(s.handler.pendingSnapshot().isEmpty());
+        s.done();
+    }
+
+    @Test void ghostSettingsMigrateAndRemainIndependent(@TempDir Path temp) throws Exception {
+        Path f=temp.resolve("dp-data.json"); Files.writeString(f,"{\"showClone\":false,\"showPending\":true}");
+        var s=Settings.load(f); assertFalse(s.showClone); assertTrue(s.showPending);
+        assertEquals(50,s.playerGhostOpacity); assertEquals(50,s.serverGhostOpacity);
+        s.playerGhostOpacity=30;s.serverGhostOpacity=75; s.showClone=true;s.showPending=false;s.save(f);
+        var t=Settings.load(f); assertTrue(t.showClone);assertFalse(t.showPending);
+        assertEquals(30,t.playerGhostOpacity);assertEquals(75,t.serverGhostOpacity);
+        assertEquals(77,GhostAppearance.alpha(30));assertEquals(191,GhostAppearance.alpha(75));
+        assertEquals(0,GhostAppearance.alpha(0));assertEquals(255,GhostAppearance.alpha(100));
+        t.playerGhostOpacity=-20;t.serverGhostOpacity=500;t.save(f);
+        assertEquals(0,Settings.load(f).playerGhostOpacity);assertEquals(100,Settings.load(f).serverGhostOpacity);
+    }
+
     @Test void oldConfigAndRoundTrip(@TempDir Path temp) throws Exception {
         Path f = temp.resolve("dp-data.json"); Files.writeString(f, "{\"showClone\":false}");
         var s = Settings.load(f); assertEquals(NetworkProfile.NONE,s.network()); assertFalse(s.showClone);

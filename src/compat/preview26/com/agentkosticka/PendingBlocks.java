@@ -59,7 +59,7 @@ public final class PendingBlocks {
 
     public static void reset(LevelRenderState state) { frames.remove(state); }
 
-    public static boolean extract(Minecraft mc, LevelRenderState frame, BlockPos pos, BlockState block) {
+    public static boolean extract(Minecraft mc, LevelRenderState frame, BlockPos pos, BlockState block, int alpha) {
         if (block.isAir() || block.getRenderShape() != RenderShape.MODEL) return false;
         var model = mc.getModelManager().getBlockStateModelSet().get(block);
         if (model == null) return false;
@@ -80,7 +80,7 @@ public final class PendingBlocks {
                 int light = LightCoordsUtil.getLightCoords(mc.level, pos.relative(quad.direction()));
                 Identifier atlas = quad.materialInfo().sprite().atlasLocation();
                 faces.computeIfAbsent(atlas, ignored -> new ArrayList<>()).add(
-                        new Face(quad, 0x80000000 | (tint & 0x00ffffff), light));
+                        new Face(quad, GhostAppearance.tint(tint, alpha), light));
             }
         }
         if (count == 0) return false;
