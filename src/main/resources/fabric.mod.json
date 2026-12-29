@@ -19,8 +19,8 @@
   "mixins": ["packet_delay.mixins.json"],
   "depends": {
     "fabricloader": ">=0.20.1",
-    "minecraft": "1.19.4",
-    "java": ">=17",
+    "minecraft": "${minecraft}",
+    "java": ">=${javaVersion}",
     "fabric-api": "*"
   },
   "suggests": {

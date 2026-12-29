@@ -28,7 +28,7 @@ Settings load at startup from `config/dp-data.json`. The existing `showClone` an
 
 ## Building and testing
 
-Use JDK 25 for Gradle. Run `./gradlew build` and take the release JAR from `build/libs`. Minecraft itself runs on its version's usual Java runtime.
+Use JDK 25 for Gradle. Run `./gradlew build` for the default version or `./gradlew build -Pminecraft_version=1.19.4` for an exact row from [versions.csv](versions.csv). Take the release JAR from `build/libs`. Minecraft itself runs on its version's usual Java runtime.
 
 The tests discover the concrete packet classes in the mapped Minecraft client, pass them through Netty embedded channels and check queueing, bypass, ordering, promises and duplicate delivery. Gameplay dispatch uses inert listener proxies and mostly uninitialized payloads. These checks do not validate every wire encoding or every server-side gameplay effect.
 
