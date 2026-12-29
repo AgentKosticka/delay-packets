@@ -34,6 +34,16 @@ class SmokeRunnerTest(unittest.TestCase):
                 {'rules': [{'action': 'allow', 'os': {'name': 'windows'}}], 'value': '--windows'}]
         self.assertEqual(smoke.substitute(args, {'auth_player_name': 'DelayProbe'}), ['--username', 'DelayProbe'])
 
+    def test_disposable_options_skip_first_run(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            game = pathlib.Path(tmp)
+            smoke.write_test_options(game, 5141)
+            options = dict(line.split(':', 1) for line in (game / 'options.txt').read_text().splitlines())
+            self.assertEqual(options['version'], '5141')
+            self.assertEqual(options['onboardAccessibility'], 'false')
+            self.assertEqual(options['tutorialStep'], 'none')
+            self.assertEqual(options['soundCategory_master'], '0.0')
+
     def test_asset_index_is_filtered_and_content_addressed(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = pathlib.Path(tmp)

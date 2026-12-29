@@ -170,6 +170,32 @@ def jar_metadata(path):
         return json.loads(jar.read('fabric.mod.json'))
 
 
+def write_test_options(game, data_version):
+    if type(data_version) is not int or data_version <= 0:
+        raise ValueError('invalid Minecraft data version')
+    options = (f'version:{data_version}\n'
+               'onboardAccessibility:false\n'
+               'tutorialStep:none\n'
+               'soundCategory_master:0.0\n'
+               'renderDistance:2\nsimulationDistance:5\nmaxFps:60\nenableVsync:false\n')
+    (game / 'options.txt').write_text(options, encoding='utf-8')
+
+
+def timeout_diagnostics(proc, java, log, game):
+    # Inspect the test JVM while still alive: screen methods may be visible on
+    # the render thread, and loader/auth/world stalls are distinguishable.
+    jcmd = str(Path(java).with_name('jcmd'))
+    try:
+        threads = subprocess.run([jcmd, str(proc.pid), 'Thread.print'], cwd=game,
+                                 capture_output=True, text=True, timeout=15, check=False)
+        print('Timed-out test JVM thread dump (first 20000 characters):', flush=True)
+        print((threads.stdout + threads.stderr)[:20000], flush=True)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        print(f'Could not obtain test JVM thread dump: {exc}', flush=True)
+    if log.is_file():
+        print(log.read_text(errors='replace')[-25000:], flush=True)
+
+
 def run(args, root):
     with args.versions.open(newline='') as source:
         rows = [row for row in csv.DictReader(source) if row['minecraft'] == args.minecraft]
@@ -187,7 +213,6 @@ def run(args, root):
     mods.mkdir(parents=True)
     shutil.copyfile(args.jar, mods / 'delay-packets.jar')
     shutil.copyfile(args.probe, mods / 'delay-probe.jar')
-    (game / 'options.txt').write_text('soundCategory_master:0.0\nrenderDistance:2\nsimulationDistance:5\nmaxFps:60\nenableVsync:false\n', encoding='utf-8')
 
     manifest = load_json(fetch(MANIFEST, root / 'manifest.json'))
     versions = [v for v in manifest['versions'] if v['id'] == args.minecraft and v['type'] == 'release']
@@ -213,6 +238,12 @@ def run(args, root):
                 if not entry.is_dir() and entry.filename.endswith('.so'):
                     (java_natives / Path(entry.filename).name).write_bytes(jar.read(entry))
     classpath.append(client)
+    # Use this exact client data version so option migrations do not reinterpret
+    # the fresh test settings as an ancient options file. Skip interactive
+    # accessibility onboarding only in this disposable test instance.
+    with zipfile.ZipFile(client) as jar:
+        data_version = json.loads(jar.read('version.json'))['world_version']
+    write_test_options(game, data_version)
     mod_file(root, f'net.fabricmc.fabric-api:fabric-api:{row["fabricApi"]}', 'https://maven.fabricmc.net/')
     mod_file(root, f'com.terraformersmc:modmenu:{row["modMenu"]}', 'https://maven.terraformersmc.com/releases/')
     mod_file(root, f'me.shedaniel.cloth:cloth-config-fabric:{row["cloth"]}', 'https://maven.shedaniel.me/')
@@ -227,19 +258,25 @@ def run(args, root):
               'library_directory': root / 'libraries'}
     java = os.path.join(os.environ['JAVA_HOME'], 'bin', 'java') if os.environ.get('JAVA_HOME') else 'java'
     jvm = substitute(fabric['arguments']['jvm'] + meta['arguments']['jvm'], values)
-    command = [java, '-Xmx2G', '-Djava.awt.headless=true', *jvm, fabric['mainClass'],
+    # Hosted Linux has no hardware GPU. Use Minecraft's real Vulkan renderer on Mesa's CPU device.
+    command = [java, '-Xmx2G', '-Djava.awt.headless=true', '-Drenderpearl.vulkan.allowcpudevice=true',
+               *jvm, fabric['mainClass'],
                *substitute(meta['arguments']['game'] + fabric['arguments']['game'], values)]
     env = os.environ.copy()
-    env.update(LIBGL_ALWAYS_SOFTWARE='1', SDL_VIDEODRIVER='x11', SDL_AUDIODRIVER='dummy', ALSOFT_DRIVERS='null')
+    env.update(LIBGL_ALWAYS_SOFTWARE='1', SDL_VIDEO_DRIVER='x11', SDL_AUDIO_DRIVER='dummy', ALSOFT_DRIVERS='null')
     print('Launching isolated packaged client and probe', flush=True)
     log = root / 'client.log'
-    try:
-        with log.open('wb') as out:
-            proc = subprocess.run(command, cwd=game, env=env, stdout=out, stderr=subprocess.STDOUT,
-                                  timeout=args.timeout, check=False)
-    except subprocess.TimeoutExpired as exc:
-        print(log.read_text(errors='replace')[-20000:], flush=True)
-        raise RuntimeError('packaged-client smoke test timed out') from exc
+    with log.open('wb') as out:
+        with subprocess.Popen(command, cwd=game, env=env, stdout=out, stderr=subprocess.STDOUT) as proc:
+            try:
+                proc.wait(timeout=args.timeout)
+            except subprocess.TimeoutExpired:
+                try:
+                    timeout_diagnostics(proc, java, log, game)
+                finally:
+                    proc.kill()
+                    proc.wait()
+                raise RuntimeError('packaged-client smoke test timed out') from None
     contents = log.read_text(errors='replace')
     print(contents[-25000:], flush=True)
     if proc.returncode != 0 or 'DELAY CLIENT PASS:' not in contents or 'DELAY MENU PASS' not in contents:
