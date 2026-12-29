@@ -26,6 +26,20 @@ def output(values):
             print(f"{key}={value}", file=out)
 
 
+def legacy_provenance(name, table, checksums, body):
+    # The visible release link now points to Modrinth. Recovery must still use
+    # the original immutable GitHub JAR, not an arbitrary URL in the notes.
+    raw = re.escape(f"https://raw.githubusercontent.com/{REPO}/")
+    link = raw + r"([a-f0-9]{40})/" + re.escape(quote(name)) + r"(?=$|[\s)\]>])"
+    pins = set(re.findall(link, table))
+    body_pins = set(re.findall(link, body))
+    require(len(pins) == 1 and (not body_pins or body_pins == pins),
+            "No unique matching immutable JAR in the trusted release table")
+    hashes = re.findall(r"^([a-f0-9]{64})  " + re.escape(name) + r"$", checksums, re.MULTILINE)
+    require(len(hashes) == 1, "No unique trusted checksum for the historical JAR")
+    return pins.pop(), hashes[0]
+
+
 def select(tag, dest):
     version, game = parse_tag(tag)
     require(os.environ.get("GITHUB_REPOSITORY") == REPO, "Unexpected repository")
@@ -65,16 +79,15 @@ def select(tag, dest):
         # The original 1.2.0 notes link to immutable Git blobs in the legacy-download-archive tag.
         # This path can only repair an EXISTING Modrinth version; never create one.
         require(version.split("+")[0] == "1.2.0", "Attach the exact production JAR before publishing")
-        raw = re.escape(f"https://raw.githubusercontent.com/{REPO}/")
-        pins = set(re.findall(raw + r"([a-f0-9]{40})/" + re.escape(quote(name))
-                              + r"(?=$|[\s)\]>])", release.get("body") or ""))
-        require(len(pins) == 1, "No unique immutable legacy JAR link")
-        pin = next(iter(pins))
+        pin, checksum = legacy_provenance(name, git("show", "HEAD:VERIFICATION.md").decode(),
+                                          git("show", "HEAD:SHA256SUMS").decode(), release.get("body") or "")
         subprocess.run(["git", "merge-base", "--is-ancestor", pin, "refs/tags/legacy-download-archive"],
                        check=True)
         blob = f"{pin}:{name}"
         require(0 < int(git("cat-file", "-s", blob)) <= MAX_JAR, "Invalid legacy blob size")
-        path.write_bytes(git("cat-file", "blob", blob))
+        data = git("cat-file", "blob", blob)
+        require(hashlib.sha256(data).hexdigest() == checksum, "Legacy Git blob differs from trusted checksum")
+        path.write_bytes(data)
         legacy = True
     item = artifact(path, tag)
     verify_release_asset(release, item, legacy)

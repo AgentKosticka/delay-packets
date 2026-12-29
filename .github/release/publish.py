@@ -151,18 +151,129 @@ def get_release(tag, gh):
     return release
 
 
-def verify_release_asset(release, item, existing_only):
+# Restrict rewrites to known, inline Markdown download anchors; do not follow
+# or fetch any URL extracted from release notes.
+FILENAME = re.compile(r"(?:delay-packets|Delay[. ]Packets)-(\d+\.\d+\.\d+\+\d+\.\d+(?:\.\d+)?)\.jar\Z", re.ASCII)
+MARKDOWN_LINK = re.compile(r"(?<!!)\[(?P<label>[^\]\r\n]+)\]\((?P<url><[^<>\s]+>|[^()\s]+)(?P<title>[ \t]+(?:\"[^\"\r\n]*\"|'[^'\r\n]*'))?\)")
+BRACKET_LABEL = re.compile(r"(?<!!)\[([^\]\r\n]+)\]")
+FOOTER_LABELS = ("download this version on modrinth", "modrinth version")
+
+
+def label_text(label):
+    return urllib.parse.unquote(label.replace("*", "").replace("_", "").replace("`", "")).strip()
+
+
+def parse_filename(filename):
+    match = FILENAME.fullmatch(filename)
+    require(match, "Invalid Delay Packets release JAR filename")
+    return "v" + match[1]
+
+
+def destination(url, filename, version_id=None, *, allow_unresolved=False):
+    """Classify an exact canonical URL; never perform a request."""
+    tag = parse_filename(filename)
+    value = url.removeprefix("<").removesuffix(">")
+    try:
+        parsed = urllib.parse.urlsplit(value)
+    except ValueError:
+        return None
+    if parsed.scheme != "https" or parsed.query or parsed.fragment:
+        return None
+    path = urllib.parse.unquote(parsed.path)
+    if parsed.netloc == "raw.githubusercontent.com" and re.fullmatch(
+            r"/" + re.escape(REPO) + r"/[a-f0-9]{40}/" + re.escape(filename), path):
+        return "raw"
+    if parsed.netloc == "github.com":
+        if path == f"/{REPO}/releases/download/{tag}/{filename}":
+            return "asset"
+        if re.fullmatch(r"/" + re.escape(REPO) + r"/(?:raw|blob)/[a-f0-9]{40}/" + re.escape(filename), path):
+            return "raw"
+    dest_id = None
+    if parsed.netloc == "modrinth.com":
+        match = re.fullmatch(r"/mod/delay-packets/version/([A-Za-z0-9]{8})", path)
+        if match:
+            dest_id = match[1]
+    elif parsed.netloc == "cdn.modrinth.com":
+        match = re.fullmatch(r"/data/" + PROJECT + r"/versions/([A-Za-z0-9]{8})/" + re.escape(filename), path)
+        if match:
+            dest_id = match[1]
+    if dest_id is not None:
+        require((allow_unresolved and version_id is None) or dest_id == version_id,
+                "Release download points at a different or unverified Modrinth version")
+        return "modrinth" if parsed.netloc == "modrinth.com" else "cdn"
+    return None
+
+
+def download_anchor(body, filename, version_id=None, *, allow_unresolved=False):
+    """Identify the one intended artifact link, rejecting mismatches/duplicates."""
+    parse_filename(filename)
+    matches = []
+    inline_starts = set()
+    for match in MARKDOWN_LINK.finditer(body):
+        plain = label_text(match["label"])
+        low = plain.lower()
+        inline_starts.add(match.start())
+        named = re.fullmatch(r"download\s+(delay[-. ]packets-.*\.jar)", plain, flags=re.IGNORECASE)
+        # Old releases sometimes used [Download] with a canonical exact JAR
+        # link. Do not edit unrelated download links with other names.
+        if named:
+            require(named[1] == filename, "Release download label names a different JAR")
+            kind = destination(match["url"], filename, version_id, allow_unresolved=allow_unresolved)
+            require(kind is not None, "Release download has an unexpected destination")
+            matches.append((match, kind))
+        elif low == "download":
+            kind = destination(match["url"], filename, version_id, allow_unresolved=allow_unresolved)
+            if kind is not None:
+                matches.append((match, kind))
+            elif re.search(r"delay[-. ]packets-[^/\s]+\.jar(?:$|[?#>])", urllib.parse.unquote(match["url"]), re.IGNORECASE):
+                raise Failure("Release download names an unexpected JAR or destination")
+        elif low in FOOTER_LABELS and body[body.rfind("\n", 0, match.start()) + 1:match.start()].strip() == "":
+            # Known generated footer labels must not point at a different version.
+            line_end = body.find("\n", match.end())
+            if not body[match.end():line_end if line_end != -1 else len(body)].strip():
+                require(destination(match["url"], filename, version_id, allow_unresolved=allow_unresolved) == "modrinth",
+                        "Generated Modrinth footer has an unexpected destination")
+    # Detect a named download label which failed the deliberately narrow inline
+    # parser (e.g. reference-style or malformed URL), rather than prepend over it.
+    for label in BRACKET_LABEL.finditer(body):
+        if re.fullmatch(r"download\s+delay[-. ]packets-.*\.jar", label_text(label[1]), flags=re.IGNORECASE):
+            require(label.start() in inline_starts, "Unsupported release download link syntax")
+    require(len(matches) <= 1, "Multiple release artifact download links; manual review required")
+    return matches[0] if matches else None
+
+
+def rewrite_download_link(body, filename, version_id):
+    """Replace only the intended download destination and matching old footers."""
+    require(isinstance(version_id, str) and VERSION_ID.fullmatch(version_id), "Invalid Modrinth version ID")
+    require(body is None or isinstance(body, str), "Invalid release body")
+    body = body or ""
+    anchor = download_anchor(body, filename, version_id)
+    link = modrinth_link(version_id)
+    if anchor:
+        match, _ = anchor
+        old = match["url"]
+        target = f"<{link}>" if old.startswith("<") else link
+        body = body[:match.start("url")] + target + body[match.end("url"):]
+    else:
+        body = f"[**Download {filename}**]({link})\n\n" + body if body else f"[**Download {filename}**]({link})\n"
+    # Remove *only* standalone generated footer lines for this exact version.
+    footer = re.compile(r"[ \t]*\[(?:Download this version on Modrinth|Modrinth version)\]\(" + re.escape(link) + r"\)[ \t]*(?:\r?\n|$)", re.IGNORECASE)
+    return "".join(line for line in body.splitlines(keepends=True) if footer.fullmatch(line) is None)
+
+
+def verify_release_asset(release, item, existing_only, version_id=None):
     assets = release.get("assets")
     require(isinstance(assets, list), "Invalid GitHub release assets")
+    body = release.get("body") or ""
+    anchor = download_anchor(body, item["name"], version_id, allow_unresolved=version_id is None)
     matches = [a for a in assets if a.get("name") == item["name"]]
     if not matches and existing_only:
-        # Older releases used raw immutable commit JAR links. Existing-only mode
-        # accepts verified input for backlink repair but never creates a version.
-        body = release.get("body") or ""
-        raw_prefix = re.escape(f"https://raw.githubusercontent.com/{REPO}/")
-        filename = re.escape(quote(item["name"]))
-        require(re.search(raw_prefix + r"[a-f0-9]{40}/" + filename + r"(?=$|[\s)\]>])", body) is not None,
-                "Legacy release is missing a pinned raw GitHub JAR URL")
+        # Legacy releases originally used immutable raw GitHub links. After
+        # migration, allow the exact Modrinth anchor plus the original checksum;
+        # stage.py independently pins the original git blob and the publisher
+        # verifies public Modrinth metadata + CDN bytes before editing.
+        require(anchor is not None and anchor[1] in ("raw", "modrinth"),
+                "Legacy release is missing a pinned raw GitHub or exact Modrinth download link")
         require(re.search(r"SHA-256\s+`?" + item["sha256"] + r"`?(?=$|\s)", body) is not None,
                 "Legacy release checksum differs from selected JAR")
         return
@@ -244,7 +355,7 @@ def clean_changelog(body, tag):
     # Drop a generated Modrinth backlink from the changelog and leave the body
     # otherwise intact. Add a link to the exact GitHub release once.
     lines = [line for line in (body or "").splitlines()
-             if not re.fullmatch(r"\[Modrinth version\]\(https://modrinth\.com/mod/delay-packets/version/[A-Za-z0-9]{8}\)", line.strip())]
+             if not re.fullmatch(r"\[(?:Download this version on Modrinth|Modrinth version)\]\(https://modrinth\.com/mod/delay-packets/version/[A-Za-z0-9]{8}\)", line.strip())]
     text = "\n".join(lines).strip()
     link = github_link(tag)
     if link not in text:
@@ -290,19 +401,20 @@ def update_backlink(tag, release_id, version_id, item, gh, existing_only):
     # Re-read just before writing, preserving edits made during artifact validation.
     release = get_release(tag, gh)
     require(release["id"] == release_id, "GitHub release was changed during publishing")
-    verify_release_asset(release, item, existing_only)
+    verify_release_asset(release, item, existing_only, version_id)
     body = release.get("body") or ""
     link = modrinth_link(version_id)
-    # Match the exact destination, not a prefix of some other path or ID.
-    pattern = re.compile(re.escape(link) + r"(?=$|[\s)\]>\"'])")
-    if not pattern.search(body):
-        updated = body + ("" if not body else "\n" if body.endswith("\n") else "\n\n") + f"[Modrinth version]({link})\n"
+    updated = rewrite_download_link(body, item["name"], version_id)
+    if updated != body:
         request(GITHUB, f"/repos/{REPO}/releases/{release_id}", method="PATCH", token=gh,
                 body=json_bytes({"body": updated}), content_type="application/json")
     readback = get_release(tag, gh)
-    require(readback["id"] == release_id and pattern.search(readback.get("body") or ""),
-            "GitHub release backlink not found after update")
-    verify_release_asset(readback, item, existing_only)
+    require(readback["id"] == release_id, "GitHub release was changed during publishing")
+    actual = readback.get("body") or ""
+    anchor = download_anchor(actual, item["name"], version_id)
+    require(anchor is not None and anchor[1] == "modrinth" and rewrite_download_link(actual, item["name"], version_id) == actual,
+            "GitHub release download link not found after update")
+    verify_release_asset(readback, item, existing_only, version_id)
     print(f"Verified Modrinth version: {link}")
     return link
 
@@ -328,6 +440,9 @@ def publish(tag, path, *, existing_only=False):
         if match is not None:
             version_id = verify_version(match, item)
         else:
+            # Before a POST, reject release notes that point at an already
+            # assigned but unverified Modrinth version (or have ambiguous links).
+            download_anchor(release.get("body") or "", item["name"])
             content, content_type = multipart(item, release, tag)
             expected_id = None
             try:

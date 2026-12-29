@@ -98,7 +98,7 @@ class PublisherTest(unittest.TestCase):
         self.assertEqual(LINK, self.run_api(api))
         self.assertEqual(LINK, self.run_api(api))
         self.assertEqual((0, 1), (api.post_count, api.patch_count))
-        self.assertEqual("Original notes\n\n[Modrinth version](" + LINK + ")\n", api.release["body"])
+        self.assertEqual(f"[**Download {self.item['name']}**]({LINK})\n\nOriginal notes\n", api.release["body"])
 
     def test_create_once_then_idempotent(self):
         api = FakeAPI(self.item, existing=False)
@@ -151,15 +151,83 @@ class PublisherTest(unittest.TestCase):
     def test_legacy_repair_never_publishes(self):
         api = FakeAPI(self.item)
         api.release["assets"] = []
-        api.release["body"] += (f"[Download](https://raw.githubusercontent.com/{p.REPO}/"
-                                f"{'a'*40}/{p.quote(self.item['name'])})\n\nSHA-256 `{self.item['sha256']}`\n")
+        filename = self.item["name"]
+        raw = f"https://raw.githubusercontent.com/{p.REPO}/{'a'*40}/{p.quote(filename)}"
+        rest = f"\n\nOriginal notes\n\nSHA-256 `{self.item['sha256']}`\n"
+        api.release["body"] = f"[**Download {filename}**]({raw})" + rest + f"\n[Modrinth version]({LINK})\n"
         self.assertEqual(LINK, self.run_api(api, True))
+        self.assertEqual(f"[**Download {filename}**]({LINK})" + rest + "\n", api.release["body"])
+        self.assertEqual(LINK, self.run_api(api, True))
+        self.assertEqual(1, api.patch_count)
         api.existing = False
         with self.assertRaises(p.Failure):
             self.run_api(api, True)
         self.assertEqual(0, api.post_count)
         with self.assertRaises(p.Failure):
             self.run_api(api, False)
+
+    def test_pure_exact_rewrite_and_footer_removal(self):
+        filename = self.item["name"]
+        raw = f"https://raw.githubusercontent.com/{p.REPO}/{'a'*40}/{p.quote(filename)}"
+        body = (f"[**Download {filename}**]({raw})\r\n\r\n"
+                f"Actual changelog; keep [other link](https://example.com).\r\n"
+                f"See also [Modrinth version]({LINK}) in this sentence.\r\n"
+                f"[Download this version on Modrinth]({LINK})\r\n"
+                f"[Modrinth version]({LINK})\r\n")
+        result = p.rewrite_download_link(body, filename, ID)
+        expected = (f"[**Download {filename}**]({LINK})\r\n\r\n"
+                    f"Actual changelog; keep [other link](https://example.com).\r\n"
+                    f"See also [Modrinth version]({LINK}) in this sentence.\r\n")
+        self.assertEqual(expected, result)
+        self.assertEqual(result, p.rewrite_download_link(result, filename, ID))
+
+    def test_pure_preserves_label_with_encoded_filename_and_title(self):
+        filename = self.item["name"]
+        encoded = p.quote(filename)
+        asset = f"https://github.com/{p.REPO}/releases/download/{p.quote(TAG)}/{encoded}"
+        body = f'**[Download `{encoded}`](<{asset}> "title")**\n'
+        self.assertEqual(f'**[Download `{encoded}`](<{LINK}> "title")**\n',
+                         p.rewrite_download_link(body, filename, ID))
+
+    def test_pure_no_anchor_and_historical_names(self):
+        for filename in (self.item["name"], "Delay.Packets-1.0.0+1.19.4.jar", "Delay Packets-1.0.1+1.19.4.jar"):
+            body = "Read [the full changelog](https://example.com).\n"
+            expected = f"[**Download {filename}**]({LINK})\n\n" + body
+            self.assertEqual(expected, p.rewrite_download_link(body, filename, ID))
+            self.assertEqual(expected, p.rewrite_download_link(expected, filename, ID))
+
+    def test_pure_refuses_ambiguous_mismatched_downloads(self):
+        filename = self.item["name"]
+        raw = f"https://raw.githubusercontent.com/{p.REPO}/{'a'*40}/{p.quote(filename)}"
+        valid = f"[**Download {filename}**]({raw})"
+        wrong_version = p.modrinth_link("Abcd1234")
+        for body in (
+                valid + "\n" + valid,
+                valid + "\n[Download delay-packets-1.2.0+26.4.jar](https://example.com)",
+                f"[Download {filename}](https://example.com/{filename})",
+                f"[Download {filename}]({wrong_version})",
+                f"[Download {filename}][reference]",
+                valid + f"\n[Modrinth version]({wrong_version})\n",
+                f"[Download {filename}](http://raw.githubusercontent.com/{p.REPO}/{'a'*40}/{filename})",
+                f"[Download {filename}]({raw}?unexpected=query)",
+                f"[Download {filename}](https://raw.githubusercontent.com/{p.REPO}/master/{filename})"):
+            with self.subTest(body=body):
+                with self.assertRaises(p.Failure):
+                    p.rewrite_download_link(body, filename, ID)
+        for bad_filename, bad_id in (("../x.jar", ID), (filename, "wrong/id")):
+            with self.assertRaises(p.Failure):
+                p.rewrite_download_link("", bad_filename, bad_id)
+
+    def test_new_release_rejects_bad_anchor_before_post(self):
+        api = FakeAPI(self.item, existing=False)
+        api.release["body"] = f"[Download {self.item['name']}](https://example.com/wrong.jar)"
+        with self.assertRaises(p.Failure):
+            self.run_api(api)
+        self.assertEqual((0, 0), (api.post_count, api.patch_count))
+        api.release["body"] = f"[Download {self.item['name']}]({LINK})"
+        with self.assertRaises(p.Failure):
+            self.run_api(api)
+        self.assertEqual((0, 0), (api.post_count, api.patch_count))
 
     def test_legacy_requires_pinned_url_and_checksum(self):
         api = FakeAPI(self.item)
