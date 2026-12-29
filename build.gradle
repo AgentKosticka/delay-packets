@@ -21,7 +21,7 @@ def since = { String version -> versions.indexOf(minecraft_version) >= versions.
 def protocol = since('1.20.2') ? 'configuration' : 'legacy'
 sourceSets.main.java.srcDir "src/compat/protocol/${protocol}"
 sourceSets.test.java.srcDir "src/compat/testPackets/${protocol}"
-def extras = since('26.3') ? 'swing' : since('1.21.5') ? 'merged' : since('1.21.2') ? 'position' : since('1.20.5') ? 'transfer' : 'classic'
+def extras = since('26.4') ? 'motion' : since('26.3') ? 'swing' : since('1.21.5') ? 'merged' : since('1.21.2') ? 'position' : since('1.20.5') ? 'transfer' : 'classic'
 if (since('1.20.5')) sourceSets.test.java.srcDir 'src/compat/testBundles'
 sourceSets.main.java.srcDir "src/compat/extras/${extras}"
 
