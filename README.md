@@ -4,23 +4,23 @@
 [![Fabric client mod](https://img.shields.io/badge/Fabric-client%20mod-dbd1bd?style=for-the-badge)](https://fabricmc.net/use/installer/)
 [![GitHub releases](https://img.shields.io/badge/GitHub-releases-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AgentKosticka/delay-packets/releases)
 
-Delay Packets is a client-side Fabric mod for simulating high or inconsistent ping and packet loss. It delays incoming and outgoing gameplay packets and can discard selected world updates, making it useful for debugging server plugins and mods under poor network conditions.
+Delay Packets is a client-side Fabric mod for testing plugins and mods under delayed network conditions. It queues incoming and outgoing gameplay messages, simulates TCP-style retry delays and can discard selected world updates. Ghost previews are available only in unpublished singleplayer worlds.
 
 ## Installation
 
-**[Choose your Minecraft version and download Delay Packets 1.2.0](VERIFICATION.md)**
+**[Download Delay Packets 1.3.0 for Minecraft 26.4.1](https://github.com/AgentKosticka/delay-packets/releases/tag/v1.3.0%2B26.4.1)**
 
-The release table covers every stable Minecraft release from 1.19.4 through 26.4.1. Each row links to one build on [Modrinth](https://modrinth.com/mod/delay-packets/versions) and [GitHub](https://github.com/AgentKosticka/delay-packets/releases), along with its checksums and test results.
+For other Minecraft versions, use the [1.2.0 release table](VERIFICATION.md). It covers 1.19.4 through 26.4.1 and links to the matching releases, checksums and test results. All available versions are listed on [Modrinth](https://modrinth.com/mod/delay-packets/versions) and [GitHub](https://github.com/AgentKosticka/delay-packets/releases).
 
 1. Install Fabric Loader 0.20.1 or later and the [Fabric API](https://modrinth.com/mod/fabric-api) for your Minecraft version.
 2. Place the matching Delay Packets JAR in the client’s `mods` folder. Remove older copies first.
 3. To edit settings in-game, also install [Mod Menu](https://modrinth.com/mod/modmenu) and [Cloth Config](https://modrinth.com/mod/cloth-config).
 
-## Network simulation (26.4.1 test build)
+## Network simulation (1.3.0, Minecraft 26.4.1)
 
 In Mod Menu, open Delay Packets → Configure → Network simulation. Both directions have a delay in milliseconds (0–5000) and loss percentage (0–100, decimals accepted). Save to apply. Disable the simulation to retain the values without using them. **Buffer limits** holds the per-direction message and memory caps. **Ghosts** keeps the player and server master switches. Expand **Server ghost categories** to set visibility and opacity (0–100%, default 50%) for entities, dropped items, experience orbs, block geometry and block outlines independently. A previous single server opacity is inherited by categories that do not yet have their own value. General edits the five original Minecraft keybinds.
 
-The percentage controls simulate TCP-style retries at the decoded message level. Each sampled loss adds 200 ms; a later message cannot overtake the retrying message. After 25 failed retries, the simulation releases the backlog and pauses. The separate block/entity discard shortcuts still permanently discard selected updates.
+The percentage controls simulate TCP-style retries at the decoded message level; they do not drop actual TCP segments. Each sampled loss adds 200 ms; a later message cannot overtake the retrying message. After 25 failed retries, the simulation releases the backlog and pauses. The separate block/entity discard shortcuts still permanently discard selected updates.
 
 The player ghost follows the last movement sent to the server, interpolated across ticks. A server correction may differ from that estimate. It disappears within 0.1 block of the real player. Skin overlays, ordinary armor and held-item geometry, and walking animations share the configured opacity. Unhandled custom geometry and glint are omitted; emissive/scrolling layers use normal depth-tested translucency.
 
