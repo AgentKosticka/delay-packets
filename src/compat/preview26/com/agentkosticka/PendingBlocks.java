@@ -53,6 +53,8 @@ public final class PendingBlocks {
         pose.popPose();
     }
 
+    public static void clear() { frames.clear(); }
+
     public static void reset(LevelRenderState state) { frames.remove(state); }
 
     public static boolean extract(Minecraft mc, LevelRenderState frame, BlockPos pos, BlockState block, int alpha) {

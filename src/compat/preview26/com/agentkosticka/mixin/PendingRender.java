@@ -44,16 +44,26 @@ abstract class PendingRender {
     @Unique private final Map<Entity, PendingMotion.Target> delayPackets$entities = new LinkedHashMap<>();
     @Unique private final Map<BlockPos, BlockState> delayPackets$blocks = new LinkedHashMap<>();
 
+    @Unique private void delayPackets$clear() {
+        delayPackets$motions.clear(); delayPackets$entities.clear(); delayPackets$blocks.clear();
+        delayPackets$lastSnapshot = java.util.List.of();
+    }
+
+    @Inject(method = "setLevel", at = @At("HEAD"))
+    private void levelChanged(net.minecraft.client.multiplayer.ClientLevel next, CallbackInfo ci) {
+        delayPackets$clear();
+        PendingView.clear();
+        PendingBlocks.clear();
+    }
+
     @Inject(method = "extractVisibleEntities", at = @At("TAIL"))
     private void pending(Camera camera, Frustum frustum, DeltaTracker time, LevelRenderState state, CallbackInfo ci) {
         PendingBlocks.reset(state);
         Minecraft client = Minecraft.getInstance();
-        var queued = PendingView.packets(client);
-        if (!PendingView.allowed(client) || queued.isEmpty()) {
-            delayPackets$motions.clear(); delayPackets$entities.clear(); delayPackets$blocks.clear();
-            delayPackets$lastSnapshot = java.util.List.of(); return;
-        }
-        if (queued != delayPackets$lastSnapshot) {
+        var queued = PendingView.aligned(client, () ->
+                ((ClientReadQueueAccess)(Object)client.packetProcessor()).delayPackets$queuedReads().isEmpty());
+        if (queued != null && queued.isEmpty()) { delayPackets$clear(); return; }
+        if (queued != null && queued != delayPackets$lastSnapshot) {
             delayPackets$lastSnapshot = queued;
             delayPackets$entities.clear(); delayPackets$blocks.clear();
             var removed = new java.util.HashSet<Integer>();

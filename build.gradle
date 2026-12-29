@@ -80,30 +80,63 @@ processResources {
 }
 
 if (providers.gradleProperty('clientTest').isPresent()) {
-    sourceSets.main.java.srcDir (since('26.4') ? 'src/compat/preview26-test' : 'src/clientTest/java')
+    def preview = since('26.4')
     def screens = since('26.2') ? 'gui' : 'client'
-    sourceSets.main.java.srcDir "src/compat/screens/${screens}"
     def renderTest = since('1.21.9') ? 'extract' : 'render'
-    if (!since('26.4')) sourceSets.main.java.srcDir "src/compat/testRender/${renderTest}"
     def world = unobfuscated ? 'difficulty' : since('1.21.11') ? 'rules' : since('1.21.2') ? 'lookup' : since('1.20.3') ? 'parent' : 'original'
-    sourceSets.main.java.srcDir "src/compat/world/${world}"
+    def probeSources = [preview ? 'src/compat/preview26-test' : 'src/clientTest/java',
+                        "src/compat/screens/${screens}", "src/compat/world/${world}"]
+    if (!preview) probeSources.add("src/compat/testRender/${renderTest}")
+    probeSources.each { sourceSets.main.java.srcDir it }
+    def probeResources = preview ? 'src/compat/preview26-test/resources' : 'src/clientTest/resources'
     processResources {
         inputs.property 'clientTest', true
-        filesMatching('packet_delay.mixins.json') {
-            filter { it.replace('"RenderGhost"', '"RenderGhost", "RenderProbe"') }
-        }
+        // The same mixin descriptor is used by the development and packaged probes.
+        from(probeResources) { include 'probe.mixins.json' }
         filesMatching('fabric.mod.json') {
-            filter { it.replace('"com.agentkosticka.PacketDelayClient"', '"com.agentkosticka.PacketDelayClient", "com.agentkosticka.ClientTest"') }
+            filter { it.replace('"com.agentkosticka.PacketDelayClient"', '"com.agentkosticka.PacketDelayClient", "com.agentkosticka.ClientTest"')
+                    .replace('"packet_delay.mixins.json"', '"packet_delay.mixins.json", "probe.mixins.json"') }
         }
     }
     // A separate test mod for exercising the release jar in a production Fabric instance.
-    def probeResources = since('26.4') ? 'src/compat/preview26-test/resources' : 'src/clientTest/resources'
+    // Include every selected test source's class family, including nested classes, not
+    // just classes ending in RenderProbe.
+    def probeClasses = [] as Set
+    probeSources.each { dir ->
+        fileTree(dir).matching { include '**/*.java' }.visit { f ->
+            if (!f.directory) probeClasses.add(f.relativePath.pathString.replace('.java', ''))
+        }
+    }
     jar {
         archiveClassifier = unobfuscated ? 'probe' : 'probe-dev'
+        inputs.property 'probeClasses', probeClasses.toList().sort()
         eachFile { f ->
-            if (!f.path.startsWith("com/agentkosticka/ClientTest") && !f.path.endsWith("RenderProbe.class") && !f.file.toPath().startsWith(file(probeResources).toPath())) f.exclude()
+            boolean probeResource = f.file.toPath().startsWith(file(probeResources).toPath())
+            boolean probeClass = f.path.endsWith('.class') &&
+                    probeClasses.contains(f.path.substring(0, f.path.length() - 6).split('[$]', 2)[0])
+            if (!probeResource && !probeClass) f.exclude()
         }
         from probeResources
+        doLast {
+            // Fail the packaging task if a helper or mixin named by the probe sources
+            // was omitted, or the processed production descriptor slipped into the probe.
+            new java.util.zip.ZipFile(archiveFile.get().asFile).withCloseable { zip ->
+                probeClasses.each { name ->
+                    if (zip.getEntry(name + '.class') == null)
+                        throw new GradleException("Missing probe class: ${name}")
+                }
+                ['fabric.mod.json', 'probe.mixins.json'].each { name ->
+                    def entry = zip.getEntry(name)
+                    if (entry == null || zip.getInputStream(entry).getText('UTF-8') != file("${probeResources}/${name}").getText('UTF-8'))
+                        throw new GradleException("Missing or incorrect probe resource: ${name}")
+                }
+                def mixins = new groovy.json.JsonSlurper().parse(file("${probeResources}/probe.mixins.json"))
+                mixins.client.each { name ->
+                    if (zip.getEntry((mixins['package'] + '.' + name).replace('.', '/') + '.class') == null)
+                        throw new GradleException("Missing declared probe mixin: ${name}")
+                }
+            }
+        }
     }
     if (!unobfuscated) remapJar { archiveClassifier = 'probe' }
     loom.runs.client {

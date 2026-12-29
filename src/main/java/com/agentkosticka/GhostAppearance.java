@@ -11,6 +11,12 @@ public final class GhostAppearance {
         return settings.showClone ? alpha(settings.playerGhostOpacity) : 0;
     }
 
+    public static boolean playerEnabled(net.minecraft.client.Minecraft client) {
+        var server = client.getSingleplayerServer();
+        return server != null && !server.isPublished() && client.player != null && client.level != null
+                && playerAlpha() > 0;
+    }
+
     public static int serverAlpha() {
         var settings = PacketDelayClient.SETTINGS;
         return settings.showPending ? alpha(settings.serverGhostOpacity) : 0;

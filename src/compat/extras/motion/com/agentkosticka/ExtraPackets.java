@@ -21,6 +21,12 @@ final class ExtraPackets {
         }
         if (packet instanceof net.minecraft.network.protocol.game.ClientboundLightUpdatePacket light
                 && light.lightData() != null) return lightBytes(light.lightData());
+        if (packet instanceof net.minecraft.network.protocol.game.ClientboundChunksBiomesPacket biomes
+                && biomes.chunkBiomeData() != null) {
+            long size = 1024L;
+            for (var entry : biomes.chunkBiomeData()) size += 64L + entry.buffer().length;
+            return size;
+        }
         return -1;
     }
 

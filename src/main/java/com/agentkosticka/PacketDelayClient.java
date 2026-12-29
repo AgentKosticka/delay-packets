@@ -25,7 +25,7 @@ public final class PacketDelayClient implements ClientModInitializer {
     private LocalPlayer owner;
     private Controls controls = Controls.OFF;
     private boolean waitForRelease;
-    private DelayHandler.Sent start;
+    private boolean framesEnabled;
     private boolean publishingPending;
     private long pausedAtRevision = -1;
 
@@ -72,6 +72,7 @@ public final class PacketDelayClient implements ClientModInitializer {
             detach();
             waitForRelease = true;
         }
+        GhostFrames.dropHiddenFrame(owner);
         if (waitForRelease) {
             drainKeys();
             return;
@@ -84,29 +85,38 @@ public final class PacketDelayClient implements ClientModInitializer {
                 read(entities, SETTINGS.delayEU, controls.entities()),
                 read(timed, Settings.Mode.HOLD, controls.timed()),
                 pausedAtRevision == SETTINGS.networkRevision ? SETTINGS.network().withoutEffects() : SETTINGS.network());
-        if (!next.equals(controls)) {
-            if (!controls.trackingPlayerGhost() && next.trackingPlayerGhost()) start = GhostFrames.initial(owner);
-            if (handler == null) attach(current);
+        boolean visible = GhostAppearance.playerEnabled(client);
+        boolean controlsChanged = !next.equals(controls);
+        boolean attached = controlsChanged && handler == null;
+        if (attached) attach(current);
+        if (handler != null && (controlsChanged || attached || visible != framesEnabled)) {
             DelayHandler target = handler;
-            DelayHandler.Sent initial = start;
-            channel.eventLoop().execute(() -> target.configureFrame(next, initial));
-            controls = next;
+            boolean appearanceChanged = attached || visible != framesEnabled;
+            DelayHandler.Sent initial = !controls.trackingPlayerGhost() && next.trackingPlayerGhost()
+                    ? GhostFrames.initial(owner) : null;
+            GhostFrame fresh = appearanceChanged && visible && next.trackingPlayerGhost()
+                    ? (initial == null ? GhostFrames.initial(owner).frame() : initial.frame()) : null;
+            channel.eventLoop().execute(() -> {
+                if (appearanceChanged) target.setGhostFramesEnabled(visible, fresh);
+                if (controlsChanged) target.configureFrame(next, initial);
+            });
         }
+        controls = next;
+        framesEnabled = visible;
         if (handler != null && PendingView.allowed(client) && controls.previewIncoming()) {
             publishingPending = true;
             var target = handler;
-            PendingView.set(target.pendingSnapshot());
+            PendingView.set(target);
             channel.eventLoop().execute(target::publishPending);
         } else {
-            PendingView.set(java.util.List.of());
+            PendingView.clear();
             if (publishingPending && handler != null) {
                 var target = handler; channel.eventLoop().execute(target::clearPendingSnapshot);
             }
             publishingPending = false;
         }
-        if (GhostAppearance.playerAlpha() > 0 && controls.trackingPlayerGhost()) {
-            DelayHandler.Sent sent = handler.sent();
-            Ghost.update(client, sent == null ? start : sent);
+        if (visible && controls.trackingPlayerGhost() && handler != null) {
+            Ghost.update(client, handler.sent());
         } else {
             Ghost.clear();
         }
@@ -148,10 +158,10 @@ public final class PacketDelayClient implements ClientModInitializer {
 
     private void detach() {
         Ghost.clear();
-        PendingView.set(java.util.List.of());
+        PendingView.clear();
         publishingPending = false;
         controls = Controls.OFF;
-        start = null;
+        framesEnabled = false;
         if (handler == null) return;
         Channel old = channel;
         DelayHandler removed = handler;

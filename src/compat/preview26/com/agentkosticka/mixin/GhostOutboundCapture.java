@@ -24,7 +24,7 @@ abstract class GhostOutboundCapture {
         if (packet instanceof ServerboundMovePlayerPacket || packet instanceof ServerboundPlayerInputPacket
                 || packet instanceof ServerboundPlayerCommandPacket || packet instanceof ServerboundPunchPacket
                 || packet instanceof ServerboundPlayerActionPacket || packet instanceof ServerboundUseItemPacket
-                || packet instanceof ServerboundUseItemOnPacket)
+                || packet instanceof ServerboundUseItemOnPacket || packet instanceof ServerboundSetCarriedItemPacket)
             GhostFrames.capture(minecraft.player, packet, connection);
     }
 }

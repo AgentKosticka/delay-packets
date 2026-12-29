@@ -309,6 +309,94 @@ class PacketTest {
         s.finish();
     }
 
+    @Test
+    void hidingAvatarDropsQueuedFrameCostWithoutChangingPacketOrder() {
+        Session s = new Session(HOLD);
+        var prior = frame();
+        var fresh = frame();
+        var packets = new ArrayList<Packet<?>>();
+        for (int i = 0; i < 80; i++) {
+            var packet = Movement.pos(i + 10, 5, 6);
+            packets.add(packet);
+            s.handler.capture(packet, prior);
+            s.channel.writeAndFlush(packet);
+        }
+        s.handler.setGhostFramesEnabled(false, null);
+        assertEquals(START, s.handler.position());
+        assertNull(s.handler.sent().frame());
+        // Old snapshots alone would exceed this budget. Only packet costs remain.
+        var limits = new BufferLimits(0, 0, 1, 0);
+        var profile = new NetworkProfile(0, 0, 0, 0, limits);
+        s.handler.configure(new Controls(true, true, false, false, false, profile), null);
+        for (int i = 0; i < 80; i++) {
+            var packet = Movement.pos(i + 90, 5, 6);
+            packets.add(packet);
+            s.handler.capture(packet, prior); // Even a racing producer cannot retain hidden frames.
+            s.channel.writeAndFlush(packet);
+        }
+        assertFalse(s.handler.resetRequested());
+        s.handler.setGhostFramesEnabled(true, fresh);
+        assertSame(fresh, s.handler.sent().frame());
+        assertEquals(START, s.handler.position());
+        s.advance(TimeUnit.SECONDS.toNanos(2));
+        s.handler.configure(new Controls(false, true, false, false, true, profile), null);
+        for (var packet : packets) assertSame(packet, s.channel.readOutbound());
+        assertEquals(169, s.handler.position().x());
+        assertSame(fresh, s.handler.sent().frame()); // Hidden frames cannot overwrite the fresh seed.
+        s.finish();
+    }
+
+    @Test
+    void writeReceiptsCommitInOrderSkippingFailuresAndHiddenFrames() {
+        var waiting = new ArrayList<io.netty.channel.ChannelPromise>();
+        var recorder = new io.netty.channel.ChannelOutboundHandlerAdapter() {
+            @Override public void write(io.netty.channel.ChannelHandlerContext ctx, Object message, io.netty.channel.ChannelPromise p) {
+                waiting.add(p);
+            }
+        };
+        var h = new DelayHandler(() -> true, System::nanoTime, () -> 99.0);
+        var ch = new EmbeddedChannel(recorder, h);
+        var normal = new Controls(false, false, false, false, false, new NetworkProfile(0, 0, 1, 0));
+        h.configure(normal, START);
+        var bad = Movement.pos(90, 90, 90); var good = Movement.rot(30, 40);
+        var failedFrame = frame(); var shown = frame(); h.capture(bad, failedFrame); h.capture(good, shown);
+        var first = ch.writeAndFlush(bad); var second = ch.writeAndFlush(good);
+        assertEquals(START, h.position());
+        waiting.get(1).setSuccess(); assertTrue(second.isSuccess());
+        assertEquals(START, h.position(), "out-of-order completion must wait for the missing prefix");
+        waiting.get(0).setFailure(new java.io.IOException("local write rejected")); assertFalse(first.isSuccess());
+        assertEquals(new Position(START.x(), START.y(), START.z(), 30, 40), h.position());
+        assertSame(shown, h.sent().frame());
+        var held = Movement.pos(6,7,8); h.capture(held, shown);
+        h.configure(HOLD, null); ch.writeAndFlush(held);
+        assertEquals(2, waiting.size());
+        h.configure(normal, null); assertEquals(3, waiting.size());
+        var fresh = frame(); h.setGhostFramesEnabled(false, null); h.setGhostFramesEnabled(true, fresh);
+        waiting.get(2).setSuccess();
+        assertSame(fresh, h.sent().frame(), "in-flight frame from before opt-out must not return");
+        assertEquals(new Position(6,7,8,30,40), h.position());
+        var last = Movement.pos(100,200,300); h.configure(HOLD, null); ch.writeAndFlush(last); h.configure(normal, null);
+        waiting.get(3).setFailure(new java.io.IOException("queued write rejected"));
+        assertEquals(new Position(6,7,8,30,40), h.position());
+        assertNull(ch.readOutbound()); assertFalse(ch.finishAndReleaseAll());
+    }
+
+    @Test
+    void staleSnapshotTrimsOnlyTheVanillaAppliedPrefix() {
+        var s = new Session(TIMED);
+        s.handler.configure(new Controls(false,false,false,false,false,new NetworkProfile(0,250,0,0)), null);
+        var a = new ClientboundBlockUpdatePacket(net.minecraft.core.BlockPos.ZERO, net.minecraft.world.level.block.Blocks.STONE.defaultBlockState());
+        var b = new ClientboundBlockUpdatePacket(net.minecraft.core.BlockPos.ZERO, net.minecraft.world.level.block.Blocks.GOLD_BLOCK.defaultBlockState());
+        s.channel.writeInbound(a); s.advance(TimeUnit.MILLISECONDS.toNanos(100)); s.channel.writeInbound(b);
+        s.handler.publishPending(); assertEquals(List.of(a,b), s.handler.alignedPending(() -> true));
+        s.advance(TimeUnit.MILLISECONDS.toNanos(150)); assertSame(a,s.channel.readInbound());
+        assertNull(s.handler.alignedPending(() -> false), "never reconstruct before the game thread processes delivery");
+        var suffix = s.handler.alignedPending(() -> true); assertEquals(List.of(b), suffix);
+        assertSame(suffix,s.handler.alignedPending(() -> true));
+        s.advance(TimeUnit.MILLISECONDS.toNanos(100)); assertSame(b,s.channel.readInbound());
+        assertTrue(s.handler.alignedPending(() -> true).isEmpty()); s.finish();
+    }
+
     private static GhostFrame frame() {
         return new GhostFrame() {
             public long estimatedBytes() { return 16_384; }

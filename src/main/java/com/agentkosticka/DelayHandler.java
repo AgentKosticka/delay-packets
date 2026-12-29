@@ -38,6 +38,23 @@ final class DelayHandler extends ChannelDuplexHandler {
     private volatile Sent sent;
     private final java.util.IdentityHashMap<Packet<?>, ArrayDeque<GhostFrame>> capturedFrames = new java.util.IdentityHashMap<>();
     private int capturedCount;
+    private boolean ghostFramesEnabled = true;
+    // A downstream handler is allowed to complete promises asynchronously or out of order.
+    private static final class Receipt {
+        final ServerboundMovePlayerPacket move;
+        final ChannelPromise promise;
+        GhostFrame frame;
+        Receipt(ServerboundMovePlayerPacket move, GhostFrame frame, ChannelPromise promise) {
+            this.move = move; this.frame = frame; this.promise = promise;
+        }
+        long bytes() { return 128L + (frame == null ? 0 : frame.estimatedBytes()); }
+    }
+    private final ArrayDeque<Receipt> receipts = new ArrayDeque<>();
+    private long receiptCost;
+    private final io.netty.channel.ChannelFutureListener completed = ignored -> {
+        if (context.executor().inEventLoop()) commitReceipts();
+        else context.executor().execute(this::commitReceipts);
+    };
     private volatile boolean reset, safetyTripped;
     private volatile String resetReason = "Connection changed";
 
@@ -51,32 +68,72 @@ final class DelayHandler extends ChannelDuplexHandler {
         this.randomPercent = randomPercent;
     }
 
-    private volatile java.util.List<Packet<?>> pending = java.util.List.of();
+    /** One immutable FIFO cut. A client-thread reader trims only a prefix known to be applied. */
+    private static final class PendingBatch {
+        final long stamp;
+        final java.util.List<Packet<?>> packets;
+        private int lastOffset;
+        private java.util.List<Packet<?>> suffix;
+        PendingBatch(long stamp, java.util.List<Packet<?>> packets) {
+            this.stamp = stamp; this.packets = this.suffix = packets;
+        }
+        // Client thread only.
+        java.util.List<Packet<?>> after(long currentStamp) {
+            long consumed = (currentStamp - stamp) / 2;
+            if (consumed < 0 || consumed >= packets.size()) return java.util.List.of();
+            int skip = (int) consumed;
+            if (skip != lastOffset) { lastOffset = skip; suffix = packets.subList(skip, packets.size()); }
+            return suffix;
+        }
+    }
+
+    private volatile long dispatchStamp; // odd while a previewable read is being handed to vanilla
+    private volatile PendingBatch pending = new PendingBatch(0, java.util.List.of());
     private volatile int pendingCount;
     private long incomingGeneration;
     private long publishedGeneration = -1;
+
+    private static boolean previewable(Packet<?> packet) {
+        return packet instanceof ClientboundBundlePacket || PacketRules.entity(packet) || PacketRules.block(packet);
+    }
 
     void publishPending() {
         pendingCount = incoming.size();
         if (publishedGeneration == incomingGeneration) return;
         // A prefix cannot reconstruct relative movement once a long hold outgrows it.
-        // The queue's emergency count/heap limits also bound this reference-only snapshot.
-        pending = incoming.stream().map(Read::packet)
-                .filter(p -> p instanceof ClientboundBundlePacket || PacketRules.entity(p) || PacketRules.block(p))
-                .toList();
+        pending = new PendingBatch(dispatchStamp,
+                incoming.stream().map(Read::packet).filter(DelayHandler::previewable).toList());
         publishedGeneration = incomingGeneration;
     }
 
-    void clearPendingSnapshot() { pending = java.util.List.of(); publishedGeneration = -1; }
-    java.util.List<Packet<?>> pendingSnapshot() { return pending; }
+    void clearPendingSnapshot() { pending = new PendingBatch(dispatchStamp, java.util.List.of()); publishedGeneration = -1; }
+    java.util.List<Packet<?>> pendingSnapshot() { return pending.packets; }
     int pendingCount() { return pendingCount; }
+
+    /** Called on the game thread: only vanilla changes its entity codecs, on this same thread.
+     * If its processor has outstanding work, or Netty raced the idle check, defer one frame
+     * rather than decode any relative delta against a baseline from a different FIFO cut. */
+    java.util.List<Packet<?>> alignedPending(BooleanSupplier vanillaReadsDrained) {
+        PendingBatch batch = pending;
+        long before = dispatchStamp;
+        if ((before & 1) != 0 || !vanillaReadsDrained.getAsBoolean() || before != dispatchStamp) return null;
+        return batch.after(before);
+    }
+
+    private void forwardRead(ChannelHandlerContext ctx, Object message) {
+        if (message instanceof Packet<?> packet && previewable(packet)) {
+            ++dispatchStamp;
+            try { ctx.fireChannelRead(message); }
+            finally { ++dispatchStamp; }
+        } else ctx.fireChannelRead(message);
+    }
 
     Position position() { Sent value = sent; return value == null ? null : value.position(); }
     Sent sent() { return sent; }
 
     // Only the small client-thread-to-Netty handoff lives outside the counted queue.
     synchronized void capture(Packet<?> packet, GhostFrame frame) {
-        if (reset) return;
+        if (reset || !ghostFramesEnabled) return;
         if (capturedCount == 256) clearCaptured();
         capturedFrames.computeIfAbsent(packet, ignored -> new ArrayDeque<>()).addLast(frame);
         capturedCount++;
@@ -93,12 +150,59 @@ final class DelayHandler extends ChannelDuplexHandler {
 
     private synchronized void clearCaptured() { capturedFrames.clear(); capturedCount = 0; }
 
-    private void forwarded(Packet<?> packet, GhostFrame frame, ChannelPromise promise) {
-        if (promise.isCancelled() || sent == null) return;
-        Sent before = sent;
-        Position next = packet instanceof ServerboundMovePlayerPacket move
-                ? before.position().moved(move) : before.position();
-        if (frame != null || next != before.position()) sent = new Sent(next, frame == null ? before.frame() : frame);
+    /** Event-loop only. Hidden ghosts retain no queued visual snapshots or their estimated cost. */
+    synchronized void setGhostFramesEnabled(boolean enabled, GhostFrame fresh) {
+        if (closed || reset || ghostFramesEnabled == enabled) return;
+        ghostFramesEnabled = enabled;
+        if (sent != null) sent = new Sent(sent.position(), enabled ? fresh : null);
+        if (enabled) return;
+        for (Receipt receipt : receipts) if (receipt.frame != null) {
+            receiptCost -= receipt.frame.estimatedBytes(); receipt.frame = null;
+        }
+        clearCaptured();
+        for (int count = outgoing.size(); count > 0; count--) {
+            Write item = outgoing.removeFirst();
+            if (item.frame() != null) {
+                long frameCost = item.frame().estimatedBytes();
+                outCost -= frameCost;
+                item = new Write(item.packet(), item.promise(), item.arrival(), item.retry(), item.cost() - frameCost, null);
+            }
+            outgoing.addLast(item);
+        }
+    }
+
+
+    private void writeObserved(ChannelHandlerContext ctx, Object message, GhostFrame frame, ChannelPromise promise) {
+        ServerboundMovePlayerPacket move = message instanceof ServerboundMovePlayerPacket m ? m : null;
+        if (sent == null || (move == null && frame == null) || promise.isCancelled()) {
+            ctx.write(message, promise); return;
+        }
+        // unvoid preserves error propagation for fire-and-forget vanilla writes.
+        ChannelPromise checked = promise.unvoid();
+        Receipt receipt = new Receipt(move, frame, checked);
+        // Never allow an unresponsive downstream writer to turn a diagnostic into unbounded storage.
+        // Losing the estimate does not change delivery, retry policies or the configured packet buffers.
+        if (receipts.size() >= BufferLimits.HARD_MESSAGES || receiptCost + receipt.bytes() > BufferLimits.HARD_BYTES) {
+            forgetReceipts(); sent = null; ctx.write(message, promise); return;
+        }
+        receipts.addLast(receipt); receiptCost += receipt.bytes();
+        checked.addListener(completed);
+        ctx.write(message, checked);
+    }
+
+    private void commitReceipts() {
+        while (!receipts.isEmpty() && receipts.getFirst().promise.isDone()) {
+            Receipt r = receipts.removeFirst(); receiptCost -= r.bytes();
+            Sent before = sent;
+            if (before == null || !r.promise.isSuccess()) continue;
+            Position position = r.move == null ? before.position() : before.position().moved(r.move);
+            sent = new Sent(position, r.frame == null ? before.frame() : r.frame);
+        }
+    }
+
+    private void forgetReceipts() {
+        while (!receipts.isEmpty()) receipts.removeFirst().promise.removeListener(completed);
+        receiptCost = 0;
     }
     boolean resetRequested() { return reset; }
     boolean safetyTripped() { return safetyTripped; }
@@ -154,12 +258,12 @@ final class DelayHandler extends ChannelDuplexHandler {
         String exceeded = next.network().buffers().exceeded(true, incoming.size(), inCost);
         if (exceeded == null) exceeded = next.network().buffers().exceeded(false, outgoing.size(), outCost);
         if (exceeded != null) { tripSafety(exceeded); return; }
-        if (!next.trackingPlayerGhost()) sent = null;
+        if (!next.trackingPlayerGhost()) { sent = null; forgetReceipts(); }
     }
 
     @Override public void channelRead(ChannelHandlerContext ctx, Object message) {
         if (!(message instanceof Packet<?> packet) || !active()) {
-            ctx.fireChannelRead(message); return;
+            forwardRead(ctx, message); return;
         }
         if (Protocol.disconnect(packet)) closeQueues();
         else if (Protocol.boundary(packet)) releaseAndReset("Play protocol changed");
@@ -179,7 +283,7 @@ final class DelayHandler extends ChannelDuplexHandler {
             }
             message = filtered;
         }
-        ctx.fireChannelRead(message);
+        forwardRead(ctx, message);
     }
 
     @Override public void write(ChannelHandlerContext ctx, Object message, ChannelPromise promise) {
@@ -200,8 +304,7 @@ final class DelayHandler extends ChannelDuplexHandler {
                 }
             }
         }
-        if (message instanceof Packet<?> packet) forwarded(packet, frame, promise);
-        ctx.write(message, promise);
+        writeObserved(ctx, message, frame, promise);
     }
 
     private boolean active() {
@@ -234,8 +337,7 @@ final class DelayHandler extends ChannelDuplexHandler {
             }
             Write write = outgoing.removeFirst(); outCost -= write.cost();
             if (write.promise().isCancelled()) { ReferenceCountUtil.release(write.packet()); continue; }
-            forwarded(write.packet(), write.frame(), write.promise());
-            context.write(write.packet(), write.promise()); wrote = true;
+            writeObserved(context, write.packet(), write.frame(), write.promise()); wrote = true;
         }
         if (wrote && !closed) context.flush();
     }
@@ -258,7 +360,7 @@ final class DelayHandler extends ChannelDuplexHandler {
                 tripSafety("Incoming retransmission limit reached"); return;
             }
             Read item = incoming.removeFirst(); inCost -= item.cost(); incomingGeneration++;
-            context.fireChannelRead(item.packet()); read = true;
+            forwardRead(context, item.packet()); read = true;
         }
         if (read && !closed) context.fireChannelReadComplete();
     }
@@ -267,11 +369,11 @@ final class DelayHandler extends ChannelDuplexHandler {
 
     private void releaseAndReset(String reason) {
         controls = Controls.OFF; resetReason = reason; reset = true;
-        drainOutgoing(); drainIncoming(); sent = null; clearCaptured();
+        sent = null; forgetReceipts(); drainOutgoing(); drainIncoming(); clearCaptured();
     }
 
     private void closeQueues() {
-        closed = true; reset = true; controls = Controls.OFF; sent = null; clearCaptured();
+        closed = true; reset = true; controls = Controls.OFF; sent = null; forgetReceipts(); clearCaptured();
         if (outgoingTimer != null) outgoingTimer.cancel(false);
         if (incomingTimer != null) incomingTimer.cancel(false);
         outgoingTimer = incomingTimer = null;

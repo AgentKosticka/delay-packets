@@ -38,7 +38,7 @@ In unpublished single-player worlds, server ghosts show already-received movemen
 
 Change bindings under Options → Controls → Key Binds → Delay Packets. The one-second delay has a new binding to prevent old R bindings from triggering both actions. A manual hold takes priority over the timer. Releasing both sends the backlog once in order.
 
-The ghost follows your last released movement or the start of your hold. On 26.4.1 it also keeps the pose, animation frame, skin and equipment from the movement or action that was sent. During a hold that pose stays frozen. On delayed movement it advances as the packets leave the buffer. It is never registered in the world and cannot push players or receive hits. Server corrections and dropped updates can make its position differ from the server's view.
+The ghost follows your last released movement or the start of your hold. On 26.4.1 it also keeps the pose, animation frame, skin and equipment from the movement or action that was sent. During a hold that pose stays frozen. On delayed movement it advances in send order only after each local write succeeds. The player and server previews are restricted to unpublished singleplayer worlds. When the player ghost is off or its opacity is zero, no avatar frames are baked or retained. Turning it back on during a hold seeds a fresh appearance at the last known sent position; uncaptured poses cannot be reconstructed. It is never registered in the world and cannot push players or receive hits. Server corrections and dropped updates can make its position differ from the server's view.
 
 Settings load at startup from `config/dp-data.json`. The existing `showClone` and `chatFeedback` booleans and `HOLD` or `TOGGLE` values for `delayOutgoing`, `delayIncoming`, `delayBU` and `delayEU` carry over.
 
@@ -71,7 +71,7 @@ The [release table](VERIFICATION.md) lists the packet counts for each build. Tes
 ./gradlew jar -PclientTest -Pminecraft_version=26.4.1
 ```
 
-For a development run in a graphical session, use `./gradlew -PclientTest runClient`. Test worlds are created under `build/test-client`. Keep the `-probe.jar` file out of normal installations.
+For a development run in a graphical session, use `./gradlew -PclientTest runClient`. Test worlds are created under `build/test-client`. Keep the `-probe.jar` file out of normal installations. To run the separate 26.4.1 regressions, add one JVM argument per launch: `-DdelayPackets.relativeRegression=true` (relative movement and disconnect cleanup) or `-DdelayPackets.captureRegression=true` (stationary hotbar history and capture opt-out).
 
 ### Publishing a release
 

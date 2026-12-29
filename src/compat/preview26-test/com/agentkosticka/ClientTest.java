@@ -92,7 +92,16 @@ public final class ClientTest implements ClientModInitializer {
         rendered(entity);
     }
 
-    public void onInitializeClient() { ClientTickEvents.END_CLIENT_TICK.register(this::run); }
+    public void onInitializeClient() {
+        if (Boolean.getBoolean("delayPackets.relativeRegression")) {
+            new RelativeSequenceRegression().onInitializeClient(); return;
+        }
+        if (Boolean.getBoolean("delayPackets.captureRegression")) {
+            new GhostCaptureRegression().onInitializeClient();
+            return;
+        }
+        ClientTickEvents.END_CLIENT_TICK.register(this::run);
+    }
 
     private static KeyMapping key(Minecraft client, String action) {
         return Arrays.stream(client.options.keyMappings)

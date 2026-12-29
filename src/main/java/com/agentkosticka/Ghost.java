@@ -76,8 +76,8 @@ public final class Ghost {
     public static boolean isGhost(Entity entity) { return entity == model; }
 
     public static Iterable<Entity> render(Iterable<Entity> original) {
-        if (model == null || (frame != null && !frame.valid()) || GhostAppearance.playerAlpha() == 0) return original;
         Minecraft client = Minecraft.getInstance();
+        if (model == null || (frame != null && !frame.valid()) || !GhostAppearance.playerEnabled(client)) return original;
         if (client.level != level || client.player != owner || model.position().distanceToSqr(owner.position()) < 0.01) return original;
         return Iterables.concat(original, List.of(model));
     }
