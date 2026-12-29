@@ -460,6 +460,9 @@ public final class ClientTest implements ClientModInitializer {
                 sp.teleportTo(changed.getX()+0.7,changed.getY(),changed.getZ()-3);
             });
             case 254 -> {
+                // The duration test must not accidentally hit the configurable queue caps
+                // on a faster integrated server. Emergency guards still apply.
+                profile(client,new NetworkProfile(0,0,0,0,new BufferLimits(0,0,0,0)),false);
                 key(client,"hold.incoming").setDown(true); key(client,"hold.outgoing").setDown(true);
                 longHoldStarted=System.nanoTime();
             }
@@ -480,7 +483,7 @@ public final class ClientTest implements ClientModInitializer {
                     }
                 } else if (releasedLongHold && stressStarted==0) {
                     if (player.experienceLevel==18) {
-                        profile(client,new NetworkProfile(5000,5000,0,0),false);
+                        profile(client,new NetworkProfile(5000,5000,0,0,new BufferLimits(0,0,0,0)),false);
                         stressStarted=-1;
                     } else check(System.nanoTime()-longHoldStarted < 40_000_000_000L,"long hold replay did not arrive");
                 } else if (stressStarted==-1) {
@@ -516,7 +519,7 @@ public final class ClientTest implements ClientModInitializer {
                     }
                     if (System.nanoTime()-stressStarted > 30_000_000_000L && stressTicks>160) {
                         System.out.println("FIVE SECOND PASS: 30s real integrated session; queue peak "+peakQueue);
-                        profile(client,new NetworkProfile(0,0,2,2),false);
+                        profile(client,new NetworkProfile(0,0,2,2,new BufferLimits(0,0,0,0)),false);
                         lossStarted=System.nanoTime();
                     }
                 } else if (lossStarted!=0) {

@@ -64,6 +64,15 @@ jobs:
           ./gradlew --no-daemon build "-Pminecraft_version=$GAME"
           python3 "$GITHUB_WORKSPACE/.github/release/stage.py" compare \
             "$RUNNER_TEMP/verified/$FILE" "build/libs/$FILE"
+          # The published 1.3.0 tag predates a test-only fix for fast runners:
+          # duration/retry scenarios must opt out of configurable caps. Apply
+          # only to the independent probe after unchanged production comparison.
+          if [[ "$TAG" == 'v1.3.0+26.4.1' ]]; then
+            fixture=src/compat/preview26-test/com/agentkosticka/ClientTest.java
+            git apply --check --include="$fixture" "$GITHUB_WORKSPACE/.github/release/probe-v1.3.0-duration.patch"
+            git apply --include="$fixture" "$GITHUB_WORKSPACE/.github/release/probe-v1.3.0-duration.patch"
+            test "$(git diff --name-only)" = "$fixture"
+          fi
           probe_task=jar
           if [[ "$GAME" == 1.* ]]; then probe_task=remapJar; fi
           ./gradlew --no-daemon "$probe_task" -PclientTest "-Pminecraft_version=$GAME"
