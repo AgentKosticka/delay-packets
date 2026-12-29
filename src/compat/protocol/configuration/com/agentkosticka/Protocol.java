@@ -14,7 +14,8 @@ final class Protocol {
     static boolean boundary(Packet<?> packet) {
         return packet instanceof ClientboundLoginPacket || packet instanceof ClientboundRespawnPacket
                 || packet instanceof ClientboundStartConfigurationPacket
-                || packet instanceof ServerboundConfigurationAcknowledgedPacket;
+                || packet instanceof ServerboundConfigurationAcknowledgedPacket
+                || ExtraPackets.transfer(packet);
     }
 
     static boolean disconnect(Packet<?> packet) {
@@ -22,6 +23,6 @@ final class Protocol {
     }
 
     static boolean extraEntity(Packet<?> packet) {
-        return packet instanceof ClientboundAddExperienceOrbPacket;
+        return ExtraPackets.entity(packet);
     }
 }

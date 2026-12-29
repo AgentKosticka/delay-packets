@@ -1,0 +1,14 @@
+package com.agentkosticka;
+
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.game.ClientboundAddExperienceOrbPacket;
+
+final class ExtraPackets {
+    static boolean transfer(Packet<?> packet) {
+        return false;
+    }
+
+    static boolean entity(Packet<?> packet) {
+        return packet instanceof ClientboundAddExperienceOrbPacket;
+    }
+}

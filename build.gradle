@@ -15,6 +15,9 @@ def since = { String version -> versions.indexOf(minecraft_version) >= versions.
 def protocol = since('1.20.2') ? 'configuration' : 'legacy'
 sourceSets.main.java.srcDir "src/compat/protocol/${protocol}"
 sourceSets.test.java.srcDir "src/compat/testPackets/${protocol}"
+def extras = since('1.20.5') ? 'transfer' : 'classic'
+if (since('1.20.5')) sourceSets.test.java.srcDir 'src/compat/testBundles'
+sourceSets.main.java.srcDir "src/compat/extras/${extras}"
 
 group = 'com.agentkosticka'
 version = "${mod_version}+${minecraft_version}"

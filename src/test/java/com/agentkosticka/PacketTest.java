@@ -71,9 +71,11 @@ class PacketTest {
                     inbound = !name.contains("Serverbound");
                     outbound = !name.contains("Clientbound");
                 }
-                boolean gameplay = name.contains(".game.") || name.contains(".common.") || name.contains(".ping.");
+                boolean gameplay = name.contains(".game.") || name.contains(".common.") || name.contains(".ping.")
+                        || name.contains(".cookie.");
                 boolean bypass = !gameplay || name.endsWith("KeepAlivePacket") || name.endsWith("DisconnectPacket")
                         || name.endsWith("ClientboundLoginPacket") || name.endsWith("ClientboundRespawnPacket")
+                        || name.endsWith("ClientboundTransferPacket")
                         || name.endsWith("StartConfigurationPacket") || name.endsWith("ConfigurationAcknowledgedPacket");
                 if (inbound) {
                     Session s = new Session(HOLD);
@@ -92,8 +94,20 @@ class PacketTest {
                     assertTrue(promise.isSuccess(), name);
                     assertSame(packet, s.channel.readOutbound(), name);
                     s.finish();
+                    if (gameplay) {
+                        Session delayed = new Session(TIMED);
+                        var deferred = delayed.channel.writeAndFlush(packet);
+                        delayed.advance(DelayHandler.DELAY - 1);
+                        assertEquals(bypass, deferred.isDone(), name);
+                        delayed.advance(1);
+                        assertTrue(deferred.isSuccess(), name);
+                        assertSame(packet, delayed.channel.readOutbound(), name);
+                        delayed.finish();
+                    }
                 }
-                if (gameplay) checkDispatch(packet);
+                if (gameplay && !(packet instanceof net.minecraft.network.protocol.BundleDelimiterPacket<?>)) {
+                    checkDispatch(packet);
+                }
                 System.out.println("ROUTED " + name + (bypass ? " immediate" : " queued"));
                 tested++;
             }
