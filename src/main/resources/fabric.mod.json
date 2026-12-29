@@ -1,44 +1,30 @@
 {
-	"schemaVersion": 1,
-	"id": "packet-delay",
-	"version": "${version}",
-	"name": "Packet Delay",
-	"description": "This mod allows you to delay any incoming/outgoing packets. Usefull for debugging plugins on high ping client",
-	"authors": [
-		"Agent Kosticka",
-		"With the help of ChatGPT"
-	],
-	"contact": {
-		"homepage": "https://modrinth.com/mod/delay-packets",
-		"sources": "https://github.com/TheBosoYolo/delay-packets/"
-	},
-	"license": "Do i look like i have a licence?",
-	"icon": "assets/packet-delay/icon.png",
-	"environment": "client",
-	"entrypoints": {
-		"main": [
-          "com.agentkosticka.PackedDelay"
-		],
-		"client": [
-			"com.agentkosticka.PacketDelayClient"
-		],
-		"fabric-datagen": [
-			"com.agentkosticka.PacketDelayDataGenerator"
-		],
-		"modmenu": [
-			"com.agentkosticka.modmenu.PacketDelayWithModMenu"
-		]
-	},
-	"mixins": [
-      "packet_delay.mixins.json"
-	],
-	"depends": {
-		"fabricloader": ">=0.14.19",
-		"minecraft": "~1.19.4",
-		"java": ">=17",
-		"fabric-api": "*"
-	},
-	"suggests": {
-		"another-mod": "*"
-	}
+  "schemaVersion": 1,
+  "id": "packet-delay",
+  "version": "${version}",
+  "name": "Delay Packets",
+  "description": "Simulate network delay and dropped world updates on your own test server.",
+  "authors": ["Agent Kosticka"],
+  "contact": {
+    "homepage": "https://modrinth.com/mod/delay-packets",
+    "sources": "https://github.com/AgentKosticka/delay-packets",
+    "issues": "https://github.com/AgentKosticka/delay-packets/issues"
+  },
+  "icon": "assets/packet-delay/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.agentkosticka.PacketDelayClient"],
+    "modmenu": ["com.agentkosticka.Menu"]
+  },
+  "mixins": ["packet_delay.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "1.19.4",
+    "java": ">=17",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "modmenu": "*",
+    "cloth-config": "*"
+  }
 }

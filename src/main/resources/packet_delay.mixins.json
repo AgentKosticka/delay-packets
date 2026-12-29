@@ -1,12 +1,7 @@
 {
-	"required": true,
-	"package": "com.agentkosticka.mixin",
-	"compatibilityLevel": "JAVA_17",
-	"mixins": [
-      "C2SPacketDelayMixinMain",
-	  "S2CPacketDelayMixinMain"
-	],
-	"injectors": {
-		"defaultRequire": 1
-	}
+  "required": true,
+  "package": "com.agentkosticka.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "client": ["ConnectionAccess", "RenderGhost"],
+  "injectors": { "defaultRequire": 1 }
 }
