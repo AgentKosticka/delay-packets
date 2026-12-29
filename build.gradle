@@ -24,7 +24,7 @@ def movement = since('1.21.2') ? 'collision' : 'ground'
 sourceSets.main.java.srcDir "src/compat/renderer/${renderer}"
 sourceSets.test.java.srcDir "src/compat/movement/${movement}"
 
-def keyCategory = since('1.21.9') ? 'category' : 'legacy'
+def keyCategory = since('1.21.11') ? 'identifier' : since('1.21.9') ? 'category' : 'legacy'
 sourceSets.main.java.srcDir "src/compat/keys/${keyCategory}"
 
 group = 'com.agentkosticka'
@@ -64,7 +64,7 @@ if (providers.gradleProperty('clientTest').isPresent()) {
     sourceSets.main.java.srcDir 'src/clientTest/java'
     def renderTest = since('1.21.9') ? 'extract' : 'render'
     sourceSets.main.java.srcDir "src/compat/testRender/${renderTest}"
-    def world = since('1.21.2') ? 'lookup' : since('1.20.3') ? 'parent' : 'original'
+    def world = since('1.21.11') ? 'rules' : since('1.21.2') ? 'lookup' : since('1.20.3') ? 'parent' : 'original'
     sourceSets.main.java.srcDir "src/compat/world/${world}"
     processResources {
         inputs.property 'clientTest', true
