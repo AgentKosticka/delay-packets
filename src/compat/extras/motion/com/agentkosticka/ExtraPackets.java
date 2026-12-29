@@ -9,11 +9,7 @@ import net.minecraft.network.protocol.game.ClientboundMoveMinecartPacket;
 import net.minecraft.network.protocol.common.ClientboundTransferPacket;
 
 final class ExtraPackets {
-    static void registerPreview() { PendingBlocks.register(); }
-
-    static boolean swing(Packet<?> packet) {
-        return packet instanceof net.minecraft.network.protocol.game.ServerboundPunchPacket;
-    }
+    static void registerPreview() { PendingBlocks.register(); GhostFrames.register(PlayerRenderSnapshot::capture); }
 
     static long retainedBytes(Packet<?> packet) {
         if (packet instanceof net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket chunk

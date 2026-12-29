@@ -25,7 +25,7 @@ public final class PacketDelayClient implements ClientModInitializer {
     private LocalPlayer owner;
     private Controls controls = Controls.OFF;
     private boolean waitForRelease;
-    private Position start;
+    private DelayHandler.Sent start;
     private boolean publishingPending;
     private long pausedAtRevision = -1;
 
@@ -59,6 +59,7 @@ public final class PacketDelayClient implements ClientModInitializer {
             detach();
             owner = client.player;
             listener = current;
+            GhostFrames.clear();
             drainKeys();
             return;
         }
@@ -84,11 +85,11 @@ public final class PacketDelayClient implements ClientModInitializer {
                 read(timed, Settings.Mode.HOLD, controls.timed()),
                 pausedAtRevision == SETTINGS.networkRevision ? SETTINGS.network().withoutEffects() : SETTINGS.network());
         if (!next.equals(controls)) {
-            if (!controls.trackingPlayerGhost() && next.trackingPlayerGhost()) start = Position.of(owner);
+            if (!controls.trackingPlayerGhost() && next.trackingPlayerGhost()) start = GhostFrames.initial(owner);
             if (handler == null) attach(current);
             DelayHandler target = handler;
-            Position initial = start;
-            channel.eventLoop().execute(() -> target.configure(next, initial));
+            DelayHandler.Sent initial = start;
+            channel.eventLoop().execute(() -> target.configureFrame(next, initial));
             controls = next;
         }
         if (handler != null && PendingView.allowed(client) && controls.previewIncoming()) {
@@ -104,9 +105,8 @@ public final class PacketDelayClient implements ClientModInitializer {
             publishingPending = false;
         }
         if (GhostAppearance.playerAlpha() > 0 && controls.trackingPlayerGhost()) {
-            Position sent = handler.position();
+            DelayHandler.Sent sent = handler.sent();
             Ghost.update(client, sent == null ? start : sent);
-            Ghost.swingAt(handler.swingAt());
         } else {
             Ghost.clear();
         }

@@ -31,9 +31,13 @@ import java.util.List;
 
 public final class ClientTest implements ClientModInitializer {
     private static Entity drawn;
-    private static EntityRenderState drawnState;
+    private static AvatarRenderState submittedPlayer;
+    private static boolean positionSinceTickEnd;
+    private AvatarRenderState heldFrame, flyingFrame;
+    private long longHoldStarted;
+    private boolean releasedLongHold;
     private int tick;
-    private boolean started;
+    private boolean started, joined;
     private double origin;
     private volatile double serverZ = Double.NaN;
     private DelayHandler stressHandler;
@@ -65,13 +69,27 @@ public final class ClientTest implements ClientModInitializer {
         if (state instanceof net.minecraft.client.renderer.entity.state.SlimeRenderState) slimeModelAlpha=alpha;
     }
 
+    public static void checkPacket(net.minecraft.network.protocol.Packet<?> packet) {
+        if (packet instanceof net.minecraft.network.protocol.game.ServerboundClientTickEndPacket) positionSinceTickEnd=false;
+        if (!(packet instanceof net.minecraft.network.protocol.game.ServerboundMovePlayerPacket move)) return;
+        if (move.hasPosition()) {
+            check(!positionSinceTickEnd,"test generated two positions in one client tick");
+            positionSinceTickEnd=true;
+        }
+        double x=move.getX(0), y=move.getY(0), z=move.getZ(0);
+        float yaw=move.getYRot(0), pitch=move.getXRot(0);
+        check(Double.isFinite(x) && Double.isFinite(y) && Double.isFinite(z) && Float.isFinite(yaw) && Float.isFinite(pitch),
+                "vanilla produced invalid test movement: "+x+","+y+","+z+" / "+yaw+","+pitch);
+    }
+
     public static void submittedGhost(EntityRenderState state) {
         if (GhostRenderState.isGhost(state) && state.entityType == EntityTypes.PIG) renderedPigX = state.x;
+        if (GhostRenderState.isGhost(state) && state instanceof AvatarRenderState avatar) submittedPlayer = avatar;
     }
 
     public static void rendered(Entity entity) { if (entity instanceof RemotePlayer) drawn = entity; }
     public static void rendered(Entity entity, EntityRenderState state) {
-        if (entity instanceof RemotePlayer) { drawn = entity; drawnState = state; }
+        rendered(entity);
     }
 
     public void onInitializeClient() { ClientTickEvents.END_CLIENT_TICK.register(this::run); }
@@ -161,25 +179,38 @@ public final class ClientTest implements ClientModInitializer {
     private void run(Minecraft client) {
         if (!started && ClientTestScreens.current(client) instanceof TitleScreen && ClientTestScreens.ready(client)) {
             started = true;
+            PendingGhostProbe.verifyMotion();
             profile(client,new NetworkProfile(140,320,0.5,2.5,new BufferLimits(0,512,32,0)),true);
             profile(client,NetworkProfile.NONE,false);
             System.out.println("DELAY MENU PASS: validation, persistence and keybindings");
             ClientTestWorld.open(client);
         }
-        if (client.player == null || client.level == null || ClientTestScreens.current(client) != null) return;
+        if (client.player == null || client.level == null) {
+            check(!joined,"disconnected during the integrated test"); return;
+        }
+        if (ClientTestScreens.current(client) != null) return;
+        joined=true;
         var player = client.player; var server = client.getSingleplayerServer(); var id = player.getUUID();
         switch (++tick) {
+            case 24 -> {
+                player.setItemSlot(EquipmentSlot.HEAD,new ItemStack(Items.DIAMOND_HELMET));
+                player.setYRot(-720); player.setXRot(10);
+            }
             case 25 -> {
                 check(ghost()==null,"unexpected ghost before activation");
                 origin=player.getZ();
-                player.setItemSlot(EquipmentSlot.HEAD,new ItemStack(Items.DIAMOND_HELMET));
-                player.setYRot(-720); player.setXRot(10);
                 key(client,"hold.outgoing").setDown(true); key(client,"hold.incoming").setDown(true);
                 ClientTestHitboxes.enable(client);
             }
             case 29 -> {
                 check(ghost()==null,"coincident ghost not culled");
+                var sent = handler(client).sent();
+                check(sent.frame() instanceof PlayerRenderSnapshot,"initial outbound pose not captured");
+                heldFrame=((PlayerRenderSnapshot)sent.frame()).render(new AvatarRenderState());
+                check(!heldFrame.isCrouching && heldFrame.headEquipment.is(Items.DIAMOND_HELMET),"initial historical standing equipment not preserved");
                 player.setPos(player.getX(),player.getY(),origin-3);
+                client.options.keyShift.setDown(true);
+                player.setItemSlot(EquipmentSlot.HEAD,ItemStack.EMPTY);
                 server.execute(()->server.getPlayerList().getPlayer(id).connection.send(new ClientboundSetExperiencePacket(0.5f,42,17)));
             }
             case 36 -> server.execute(()->serverZ=server.getPlayerList().getPlayer(id).getZ());
@@ -192,8 +223,14 @@ public final class ClientTest implements ClientModInitializer {
                 check(model.getId()!=player.getId() && client.level.getEntity(model.getId())==null,"ghost in world");
                 for (var part:PlayerModelPart.values()) check(model.isModelPartShown(part)==player.isModelPartShown(part),"outer skin part missing");
                 check(model.getSkin().equals(player.getSkin()),"wrong ghost skin");
-                check(drawn==model && drawnState instanceof AvatarRenderState,"ghost never rendered");
-                check(GhostRenderState.isGhost(drawnState) && GhostRenderState.alpha(drawnState)==77,"player alpha did not apply");
+                check(drawn==model && submittedPlayer != null,"ghost never rendered");
+                check(GhostRenderState.isGhost(submittedPlayer) && GhostRenderState.alpha(submittedPlayer)==77,"player alpha did not apply");
+                check(player.isCrouching() && !submittedPlayer.isCrouching && submittedPlayer.pose == heldFrame.pose,"live crouch leaked into historical frame");
+                check(submittedPlayer.ageInTicks==heldFrame.ageInTicks && submittedPlayer.walkAnimationPos==heldFrame.walkAnimationPos
+                        && submittedPlayer.swingAnimation==heldFrame.swingAnimation && submittedPlayer.bodyRot==heldFrame.bodyRot,
+                        "historical animation advanced during hold");
+                check(submittedPlayer.headEquipment.is(Items.DIAMOND_HELMET),"historical rendered equipment lost");
+                client.options.keyShift.setDown(false);
                 check(client.crosshairPickEntity!=model,"targetable ghost");
                 net.minecraft.client.Screenshot.grab(client,false);
                 player.setItemSlot(EquipmentSlot.HEAD,ItemStack.EMPTY);
@@ -216,7 +253,7 @@ public final class ClientTest implements ClientModInitializer {
             case 100 -> {
                 check(ghost()==null,"ghost did not converge/cull");
                 key(client,"delay.outgoing").setDown(false);
-                System.out.println("GHOST PASS: skin layers, cull, interpolation, independent render-only model");
+                System.out.println("GHOST PASS: frozen pose, walk/swing frame, skin and equipment; cull and delayed position");
                 client.debugEntries.setStatus(net.minecraft.client.gui.components.debug.DebugScreenEntries.ENTITY_HITBOXES,
                         net.minecraft.client.gui.components.debug.DebugScreenEntryStatus.NEVER);
                 client.options.chatVisibility().set(net.minecraft.world.entity.player.ChatVisiblity.HIDDEN);
@@ -248,6 +285,7 @@ public final class ClientTest implements ClientModInitializer {
                         && client.level.getEntity(slimeId)!=null && client.level.getEntity(snowId)!=null
                         && client.level.getEntity(sheepId)!=null && client.level.getEntity(catId)!=null,"test mobs not present");
                 oldPigX=client.level.getEntity(pigId).getX();
+                PendingGhostProbe.reset();
                 key(client,"hold.incoming").setDown(true);
             }
             case 124 -> {
@@ -268,6 +306,8 @@ public final class ClientTest implements ClientModInitializer {
                 check(!client.level.getBlockState(changed).is(Blocks.STONE),"held block affected live world");
                 check(slimeAlpha==166 && snowAlpha==166 && blockLayerAlpha==166,"slime/snow block layers not submitted with server alpha: "+slimeAlpha+"/"+snowAlpha+"/"+blockLayerAlpha);
                 check(!Double.isNaN(renderedPigX),"manual-only ghost not rendered");
+                check(PendingGhostProbe.blockAt(changed,"block/stone",166),"stone ghost geometry never submitted");
+                check(PendingGhostProbe.pigMovedBetween(oldPigX,oldPigX+1.2),"no intermediate animated pig ghost frame");
                 check(slimeModelAlpha==166 && sheepModelAlpha==166 && catModelAlpha==166,
                         "generic slime/wool/collar alpha wrong: "+slimeModelAlpha+"/"+sheepModelAlpha+"/"+catModelAlpha);
                 net.minecraft.client.Screenshot.grab(client,false);
@@ -299,6 +339,7 @@ public final class ClientTest implements ClientModInitializer {
                 check(PendingView.packets(client).stream().anyMatch(p -> p instanceof net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket b
                         && b.getPos().equals(changed) && b.getBlockState().is(Blocks.DIAMOND_BLOCK)), "new block after long hold missing");
                 check(Math.abs(renderedPigX-targetPigX)<0.3,"held ghost froze after 2048 updates or delay toggle: "+renderedPigX+" vs "+targetPigX);
+                check(PendingGhostProbe.blockAt(changed,"block/diamond_block",166),"latest diamond ghost geometry never submitted");
                 check(Math.abs(client.level.getEntity(pigId).getX()-oldPigX)<0.2 && !client.level.getBlockState(changed).is(Blocks.DIAMOND_BLOCK),"held updates changed live world");
                 net.minecraft.client.Screenshot.grab(client,false);
                 key(client,"hold.incoming").setDown(false);
@@ -308,20 +349,86 @@ public final class ClientTest implements ClientModInitializer {
                 check(client.level.getBlockState(changed).is(Blocks.DIAMOND_BLOCK),"release did not apply block");
                 check(PendingView.packets(client).isEmpty(),"ghost snapshot survived release");
                 oldPigX=client.level.getEntity(pigId).getX();
-                profile(client,new NetworkProfile(5000,5000,0,0),false);
-            }
-            case 204 -> {
-                stressHandler=handler(client); check(stressHandler!=null,"missing handler");
-                stressStarted=System.nanoTime();
                 server.execute(()-> {
                     var sp=server.getPlayerList().getPlayer(id);
-                    var pig=sp.level().getEntity(pigId);
-                    pig.setPos(pig.getX()+2,pig.getY(),pig.getZ());
-                    sp.level().setBlockAndUpdate(changed,Blocks.STONE.defaultBlockState());
+                    sp.setItemSlot(EquipmentSlot.CHEST,new ItemStack(Items.ELYTRA));
+                    sp.teleportTo(sp.getX(),sp.getY()+25,sp.getZ());
                 });
             }
+            case 207 -> {
+                check(player.getItemBySlot(EquipmentSlot.CHEST).is(Items.ELYTRA),"server did not equip elytra");
+                check(player.tryToStartFallFlying(),"test player cannot start elytra flight");
+                player.connection.send(new net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket(player,
+                        net.minecraft.network.protocol.game.ServerboundPlayerCommandPacket.Action.START_FALL_FLYING));
+            }
+            case 218 -> {
+                check(player.isFallFlying(),"test player failed to start elytra flight");
+                key(client,"hold.outgoing").setDown(true);
+            }
+            case 222 -> {
+                var sent=handler(client).sent();
+                check(sent.frame() instanceof PlayerRenderSnapshot,"flight frame not captured");
+                flyingFrame=((PlayerRenderSnapshot)sent.frame()).render(new AvatarRenderState());
+                check(flyingFrame.isFallFlying && flyingFrame.chestEquipment.is(Items.ELYTRA),"captured flight animation missing");
+                player.stopFallFlying();
+                player.setPose(net.minecraft.world.entity.Pose.STANDING);
+                player.setItemSlot(EquipmentSlot.CHEST,ItemStack.EMPTY);
+                player.getAbilities().flying=true; player.onUpdateAbilities();
+                player.setDeltaMovement(0,0,0);
+                player.setPos(sent.position().x(),sent.position().y(),sent.position().z()-4);
+                player.setYRot(0); player.setXRot(0);
+                submittedPlayer=null;
+            }
+            case 234 -> {
+                check(!player.isFallFlying() && submittedPlayer!=null && submittedPlayer.isFallFlying,
+                        "historical flight replaced by live standing animation");
+                check(submittedPlayer.fallFlyingTimeInTicks==flyingFrame.fallFlyingTimeInTicks
+                        && submittedPlayer.elytraRotX==flyingFrame.elytraRotX && submittedPlayer.elytraRotY==flyingFrame.elytraRotY
+                        && submittedPlayer.chestEquipment.is(Items.ELYTRA),"elytra frame or equipment changed");
+                System.out.println("FLIGHT FRAME PASS: frozen elytra pose survives live landing/equipment change");
+                net.minecraft.client.Screenshot.grab(client,false);
+                key(client,"hold.outgoing").setDown(false);
+            }
+            case 245 -> server.execute(()-> {
+                var sp=server.getPlayerList().getPlayer(id);
+                sp.stopFallFlying(); sp.getAbilities().flying=false; sp.onUpdateAbilities();
+                sp.setItemSlot(EquipmentSlot.CHEST,ItemStack.EMPTY);
+                sp.teleportTo(changed.getX()+0.7,changed.getY(),changed.getZ()-3);
+            });
+            case 254 -> {
+                key(client,"hold.incoming").setDown(true); key(client,"hold.outgoing").setDown(true);
+                longHoldStarted=System.nanoTime();
+            }
+            case 258 -> {
+                server.execute(()->server.getPlayerList().getPlayer(id).connection.send(new ClientboundSetExperiencePacket(0.5f,42,18)));
+            }
+            case 260 -> {
+                check(handler(client)!=null && !handler(client).resetRequested(),"long hold not active");
+            }
             default -> {
-                if(tick>204 && stressStarted!=0 && lossStarted==0) {
+                if (longHoldStarted!=0 && !releasedLongHold) {
+                    check(handler(client)!=null && !handler(client).resetRequested(),"manual hold reset: "+(handler(client)==null?"missing":handler(client).resetReason()));
+                    check(player.experienceLevel!=18,"incoming update released during long hold");
+                    if (System.nanoTime()-longHoldStarted>35_000_000_000L) {
+                        key(client,"hold.incoming").setDown(false); key(client,"hold.outgoing").setDown(false);
+                        releasedLongHold=true;
+                        System.out.println("LONG HOLD PASS: both directions >35s, no time limit");
+                    }
+                } else if (releasedLongHold && stressStarted==0) {
+                    if (player.experienceLevel==18) {
+                        profile(client,new NetworkProfile(5000,5000,0,0),false);
+                        stressStarted=-1;
+                    } else check(System.nanoTime()-longHoldStarted < 40_000_000_000L,"long hold replay did not arrive");
+                } else if (stressStarted==-1) {
+                    stressHandler=handler(client); check(stressHandler!=null,"missing handler");
+                    stressStarted=System.nanoTime();
+                    server.execute(()-> {
+                        var sp=server.getPlayerList().getPlayer(id);
+                        var pig=sp.level().getEntity(pigId);
+                        pig.setPos(pig.getX()+2,pig.getY(),pig.getZ());
+                        sp.level().setBlockAndUpdate(changed,Blocks.STONE.defaultBlockState());
+                    });
+                } else if(stressStarted>0 && lossStarted==0) {
                     check(handler(client)==stressHandler && !stressHandler.resetRequested(),"stress reset: "+stressHandler.resetReason());
                     peakQueue=Math.max(peakQueue,stressHandler.pendingCount());
                     if(stressTicks++ < 120) {

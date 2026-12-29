@@ -18,11 +18,11 @@ import java.util.function.LongSupplier;
 final class DelayHandler extends ChannelDuplexHandler {
     static final int CAPACITY = BufferLimits.DEFAULT_MESSAGES;
     static final long DELAY = TimeUnit.SECONDS.toNanos(1);
-    static final long MAX_HOLD = TimeUnit.SECONDS.toNanos(15);
     static final long RETRY = TimeUnit.MILLISECONDS.toNanos(200);
     static final int RETRIES = 25;
 
-    private record Write(Packet<?> packet, ChannelPromise promise, long arrival, long retry, long cost) {}
+    record Sent(Position position, GhostFrame frame) {}
+    private record Write(Packet<?> packet, ChannelPromise promise, long arrival, long retry, long cost, GhostFrame frame) {}
     private record Read(Packet<?> packet, long arrival, long retry, long cost) {}
 
     private final BooleanSupplier current;
@@ -32,11 +32,12 @@ final class DelayHandler extends ChannelDuplexHandler {
     private final ArrayDeque<Read> incoming = new ArrayDeque<>();
     private ChannelHandlerContext context;
     private Controls controls = Controls.OFF;
-    private ScheduledFuture<?> outgoingTimer, incomingTimer, watchdog;
+    private ScheduledFuture<?> outgoingTimer, incomingTimer;
     private boolean closed;
     private long outCost, inCost;
-    private volatile Position position;
-    private volatile long swingAt = Long.MIN_VALUE;
+    private volatile Sent sent;
+    private final java.util.IdentityHashMap<Packet<?>, ArrayDeque<GhostFrame>> capturedFrames = new java.util.IdentityHashMap<>();
+    private int capturedCount;
     private volatile boolean reset, safetyTripped;
     private volatile String resetReason = "Connection changed";
 
@@ -70,8 +71,35 @@ final class DelayHandler extends ChannelDuplexHandler {
     java.util.List<Packet<?>> pendingSnapshot() { return pending; }
     int pendingCount() { return pendingCount; }
 
-    Position position() { return position; }
-    long swingAt() { return swingAt; }
+    Position position() { Sent value = sent; return value == null ? null : value.position(); }
+    Sent sent() { return sent; }
+
+    // Only the small client-thread-to-Netty handoff lives outside the counted queue.
+    synchronized void capture(Packet<?> packet, GhostFrame frame) {
+        if (reset) return;
+        if (capturedCount == 256) clearCaptured();
+        capturedFrames.computeIfAbsent(packet, ignored -> new ArrayDeque<>()).addLast(frame);
+        capturedCount++;
+    }
+
+    private synchronized GhostFrame takeFrame(Packet<?> packet) {
+        ArrayDeque<GhostFrame> frames = capturedFrames.get(packet);
+        if (frames == null) return null;
+        GhostFrame frame = frames.removeFirst();
+        capturedCount--;
+        if (frames.isEmpty()) capturedFrames.remove(packet);
+        return frame;
+    }
+
+    private synchronized void clearCaptured() { capturedFrames.clear(); capturedCount = 0; }
+
+    private void forwarded(Packet<?> packet, GhostFrame frame, ChannelPromise promise) {
+        if (promise.isCancelled() || sent == null) return;
+        Sent before = sent;
+        Position next = packet instanceof ServerboundMovePlayerPacket move
+                ? before.position().moved(move) : before.position();
+        if (frame != null || next != before.position()) sent = new Sent(next, frame == null ? before.frame() : frame);
+    }
     boolean resetRequested() { return reset; }
     boolean safetyTripped() { return safetyTripped; }
     String resetReason() { return resetReason; }
@@ -105,6 +133,10 @@ final class DelayHandler extends ChannelDuplexHandler {
     }
 
     void configure(Controls next, Position start) {
+        configureFrame(next, start == null ? null : new Sent(start, null));
+    }
+
+    void configureFrame(Controls next, Sent start) {
         if (closed || reset) return;
         if (context == null || !context.channel().isActive() || !current.getAsBoolean()) {
             closeQueues();
@@ -112,7 +144,7 @@ final class DelayHandler extends ChannelDuplexHandler {
         }
         Controls before = controls;
         controls = next;
-        if (!before.trackingPlayerGhost() && next.trackingPlayerGhost()) position = start;
+        if (!before.trackingPlayerGhost() && next.trackingPlayerGhost()) sent = start;
         if (before.holdOut() != next.holdOut() || before.network().outgoingNanos(before.timed())
                 != next.network().outgoingNanos(next.timed())
                 || before.network().outgoingLossPercent() != next.network().outgoingLossPercent()) drainOutgoing();
@@ -122,10 +154,7 @@ final class DelayHandler extends ChannelDuplexHandler {
         String exceeded = next.network().buffers().exceeded(true, incoming.size(), inCost);
         if (exceeded == null) exceeded = next.network().buffers().exceeded(false, outgoing.size(), outCost);
         if (exceeded != null) { tripSafety(exceeded); return; }
-        if (!next.trackingPlayerGhost()) position = null;
-        if (!next.holdIn() && !next.holdOut()) cancelWatchdog();
-        else if (watchdog == null) watchdog = context.executor().schedule(
-                () -> tripSafety("15 s manual hold limit reached"), MAX_HOLD, TimeUnit.NANOSECONDS);
+        if (!next.trackingPlayerGhost()) sent = null;
     }
 
     @Override public void channelRead(ChannelHandlerContext ctx, Object message) {
@@ -154,15 +183,16 @@ final class DelayHandler extends ChannelDuplexHandler {
     }
 
     @Override public void write(ChannelHandlerContext ctx, Object message, ChannelPromise promise) {
+        GhostFrame frame = message instanceof Packet<?> packet ? takeFrame(packet) : null;
         if (message instanceof Packet<?> packet && active()) {
             if (Protocol.boundary(packet)) releaseAndReset("Play protocol changed");
             else if (!Protocol.immediate(packet)) {
                 long retry = retries(controls.network().outgoingLossPercent());
                 if (controls.delaying() || retry != 0 || !outgoing.isEmpty()) {
-                    long cost = cost(packet);
+                    long cost = cost(packet) + (frame == null ? 0 : frame.estimatedBytes());
                     String exceeded = controls.network().buffers().exceeded(false, outgoing.size() + 1, outCost + cost);
                     if (exceeded == null) {
-                        outgoing.addLast(new Write(packet, promise, clock.getAsLong(), retry, cost)); outCost += cost;
+                        outgoing.addLast(new Write(packet, promise, clock.getAsLong(), retry, cost, frame)); outCost += cost;
                         if (!controls.holdOut() && outgoingTimer == null) drainOutgoing();
                         return;
                     }
@@ -170,8 +200,7 @@ final class DelayHandler extends ChannelDuplexHandler {
                 }
             }
         }
-        if (position != null && message instanceof ServerboundMovePlayerPacket move && !promise.isCancelled())
-            position = position.moved(move);
+        if (message instanceof Packet<?> packet) forwarded(packet, frame, promise);
         ctx.write(message, promise);
     }
 
@@ -205,8 +234,7 @@ final class DelayHandler extends ChannelDuplexHandler {
             }
             Write write = outgoing.removeFirst(); outCost -= write.cost();
             if (write.promise().isCancelled()) { ReferenceCountUtil.release(write.packet()); continue; }
-            if (position != null && write.packet() instanceof ServerboundMovePlayerPacket move) position = position.moved(move);
-            if (ExtraPackets.swing(write.packet())) swingAt = clock.getAsLong();
+            forwarded(write.packet(), write.frame(), write.promise());
             context.write(write.packet(), write.promise()); wrote = true;
         }
         if (wrote && !closed) context.flush();
@@ -235,20 +263,15 @@ final class DelayHandler extends ChannelDuplexHandler {
         if (read && !closed) context.fireChannelReadComplete();
     }
 
-    private void cancelWatchdog() {
-        if (watchdog != null) watchdog.cancel(false);
-        watchdog = null;
-    }
-
     private void tripSafety(String reason) { safetyTripped = true; releaseAndReset(reason); }
 
     private void releaseAndReset(String reason) {
-        controls = Controls.OFF; resetReason = reason; reset = true; cancelWatchdog();
-        drainOutgoing(); drainIncoming(); position = null;
+        controls = Controls.OFF; resetReason = reason; reset = true;
+        drainOutgoing(); drainIncoming(); sent = null; clearCaptured();
     }
 
     private void closeQueues() {
-        closed = true; reset = true; controls = Controls.OFF; position = null; cancelWatchdog();
+        closed = true; reset = true; controls = Controls.OFF; sent = null; clearCaptured();
         if (outgoingTimer != null) outgoingTimer.cancel(false);
         if (incomingTimer != null) incomingTimer.cancel(false);
         outgoingTimer = incomingTimer = null;

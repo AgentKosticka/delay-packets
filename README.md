@@ -38,14 +38,14 @@ In unpublished single-player worlds, server ghosts show already-received movemen
 
 Change bindings under Options → Controls → Key Binds → Delay Packets. The one-second delay has a new binding to prevent old R bindings from triggering both actions. A manual hold takes priority over the timer. Releasing both sends the backlog once in order.
 
-The ghost follows your last released movement or the start of your hold. It keeps a copy of the equipment you had when the hold began. It is never registered in the world and cannot push players or receive hits. Server corrections and dropped updates can make its position differ from the server's view.
+The ghost follows your last released movement or the start of your hold. On 26.4.1 it also keeps the pose, animation frame, skin and equipment from the movement or action that was sent. During a hold that pose stays frozen. On delayed movement it advances as the packets leave the buffer. It is never registered in the world and cannot push players or receive hits. Server corrections and dropped updates can make its position differ from the server's view.
 
 Settings load at startup from `config/dp-data.json`. The existing `showClone` and `chatFeedback` booleans and `HOLD` or `TOGGLE` values for `delayOutgoing`, `delayIncoming`, `delayBU` and `delayEU` carry over.
 
 ## Delivery and loss
 
 - Each play connection owns separate incoming and outgoing queues. Keepalives pass immediately. Login, respawn and protocol changes reset the buffers. Disconnect discards stale traffic.
-- A manual hold automatically releases after 15 seconds. Each direction defaults to 16,384 messages and an estimated 128 MiB of decoded payloads. Both limits are independently configurable. Zero disables that configured limit, not the emergency guards (131,072 messages and up to 512 MiB or one quarter of the JVM heap per direction, plus a low-heap check). On 26.4.1, chunk and light data are estimated from their actual byte lengths. The 15-second watchdog only applies to manual holds. On a genuine queue or retry limit, the mod releases the backlog and reports the reason. Server timeouts or disconnects may still occur.
+- Manual holds have no time limit. Each direction defaults to 16,384 messages and an estimated 128 MiB of decoded payloads. Both limits are independently configurable. Zero disables that configured limit, not the emergency guards (131,072 messages and up to 512 MiB or one quarter of the JVM heap per direction, plus a low-heap check). On 26.4.1, chunk and light data are estimated from their actual byte lengths. On a genuine queue or retry limit, the mod releases the backlog and reports the reason. Server timeouts or disconnects may still occur.
 - Loss filters apply when packets arrive, including updates inside bundles. Discarded packets cannot be recovered by disabling a filter. Rejoin to resynchronize the world.
 
 ## Intended use and authorship
@@ -58,7 +58,7 @@ Use this mod in singleplayer, on your own test server, or on servers where you h
 
 Use JDK 25 for Gradle. Run `./gradlew build` for the default target or `./gradlew build -Pminecraft_version=1.19.4` to select an exact row from [versions.csv](versions.csv). The release JAR is in `build/libs`. Minecraft itself runs on the Java version in that row. The build chooses the compatible sources from `src/compat` and remaps only versions before 26.1.
 
-The [release table](VERIFICATION.md) lists the packet counts for each build. Tests use Netty embedded channels, inert listeners and mostly uninitialized payloads. They check routing, loss filters, ordering, write completion, timeouts, overflow and disconnects. They do not validate every wire encoding or every server-side gameplay effect.
+The [release table](VERIFICATION.md) lists the packet counts for each build. Tests use Netty embedded channels, inert listeners and mostly uninitialized payloads. They check routing, loss filters, ordering, write completion, long holds, overflow and disconnects. They do not validate every wire encoding or every server-side gameplay effect.
 
 ### Test a packaged JAR
 

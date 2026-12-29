@@ -30,8 +30,8 @@
   "delaypackets.sim.ghosts": "Ghosts",
   "delaypackets.sim.player.ghost": "Player ghost",
   "delaypackets.sim.player.opacity": "Player opacity",
-  "delaypackets.sim.player.tip": "Last movement sent to the server. Server corrections may differ.",
+  "delaypackets.sim.player.tip": "Last sent movement and pose. Server corrections may differ.",
   "delaypackets.sim.server.ghost": "Server ghosts",
   "delaypackets.sim.server.opacity": "Server opacity",
-  "delaypackets.sim.server.tip": "Received entity and block changes waiting in the incoming buffer. Singleplayer only."
+  "delaypackets.sim.server.tip": "Incoming entity and block updates waiting in the buffer. Unpublished singleplayer worlds only."
 }

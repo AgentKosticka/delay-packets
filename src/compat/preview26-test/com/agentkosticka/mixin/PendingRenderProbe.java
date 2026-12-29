@@ -16,5 +16,6 @@ abstract class PendingRenderProbe {
     @Inject(method="submit", at=@At("HEAD"))
     private void observed(EntityRenderState state, CameraRenderState camera, double x, double y, double z, PoseStack poses, SubmitNodeCollector collector, CallbackInfo ci) {
         ClientTest.submittedGhost(state);
+        com.agentkosticka.PendingGhostProbe.submitted(state);
     }
 }

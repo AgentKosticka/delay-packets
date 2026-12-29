@@ -279,37 +279,82 @@ class PacketTest {
         s.handler.configure(HOLD, START);
         assertTrue(s.channel.writeInbound(incoming));
         assertSame(incoming, s.channel.readInbound());
-        s.advance(DelayHandler.MAX_HOLD);
+        s.advance(TimeUnit.MINUTES.toNanos(1));
         s.finish();
     }
 
     @Test
-    void togglingOneDirectionDoesNotExtendTheOtherWatchdog() {
+    void outgoingFramesAdvanceOnlyWhenTheirPacketIsReleased() {
+        var firstFrame = frame(); var secondFrame = frame(); var cancelledFrame = frame();
+        Session s = new Session(TIMED);
+        var first = Movement.pos(4, 5, 6);
+        var cancelled = Movement.pos(8, 8, 8);
+        var second = Movement.pos(9, 10, 11);
+        s.handler.capture(first, firstFrame); s.channel.writeAndFlush(first);
+        s.advance(TimeUnit.MILLISECONDS.toNanos(200));
+        s.handler.capture(cancelled, cancelledFrame); var abandoned = s.channel.writeAndFlush(cancelled);
+        s.handler.capture(second, secondFrame); s.channel.writeAndFlush(second);
+        assertTrue(abandoned.cancel(false));
+        assertEquals(START, s.handler.sent().position());
+        assertNull(s.handler.sent().frame());
+        s.advance(TimeUnit.MILLISECONDS.toNanos(800));
+        assertSame(first, s.channel.readOutbound());
+        assertSame(firstFrame, s.handler.sent().frame());
+        assertEquals(4, s.handler.sent().position().x());
+        s.advance(TimeUnit.MILLISECONDS.toNanos(200));
+        assertSame(second, s.channel.readOutbound());
+        assertSame(secondFrame, s.handler.sent().frame());
+        assertEquals(9, s.handler.sent().position().x());
+        assertNull(s.channel.readOutbound());
+        s.finish();
+    }
+
+    private static GhostFrame frame() {
+        return new GhostFrame() {
+            public long estimatedBytes() { return 16_384; }
+            public boolean valid() { return true; }
+            public void apply(net.minecraft.client.player.RemotePlayer model) { }
+        };
+    }
+
+    @Test
+    void manualHoldDoesNotExpireAndDirectionsAreIndependent() {
         Session s = new Session(HOLD);
-        var move = Movement.rot(-721, 4);
-        var pending = s.channel.writeAndFlush(move);
-        s.advance(DelayHandler.MAX_HOLD - 1);
+        var first = Movement.rot(-721, 4);
+        var second = Movement.pos(4, 5, 6);
+        var pendingFirst = s.channel.writeAndFlush(first);
+        var update = FACTORY.newInstance(ClientboundSetTimePacket.class);
+        assertFalse(s.channel.writeInbound(update));
+        s.advance(TimeUnit.SECONDS.toNanos(35));
+        var pendingSecond = s.channel.writeAndFlush(second);
+        assertFalse(pendingFirst.isDone());
+        assertFalse(s.handler.resetRequested());
         s.handler.configure(new Controls(true, false, false, false, false), START);
-        assertFalse(pending.isDone());
-        s.advance(1);
-        assertTrue(pending.isSuccess());
-        assertSame(move, s.channel.readOutbound());
-        assertTrue(s.handler.resetRequested());
-        assertNull(s.handler.position());
+        assertSame(update, s.channel.readInbound());
+        s.advance(TimeUnit.MINUTES.toNanos(5));
+        assertFalse(pendingFirst.isDone());
+        assertFalse(pendingSecond.isDone());
+        assertFalse(s.handler.resetRequested());
+        s.handler.configure(Controls.OFF, null);
+        assertTrue(pendingFirst.isSuccess());
+        assertTrue(pendingSecond.isSuccess());
+        assertSame(first, s.channel.readOutbound());
+        assertSame(second, s.channel.readOutbound());
+        assertNull(s.channel.readOutbound());
         s.finish();
     }
 
     @Test
-    void overflowAndTimeoutFailOpen() {
-        for (boolean timeout : List.of(true, false)) {
-            Session s = new Session(HOLD);
-            var packet = FACTORY.newInstance(ClientboundSetTimePacket.class);
-            int size = timeout ? 1 : DelayHandler.CAPACITY + 1;
-            for (int i = 0; i < size; i++) s.channel.writeInbound(packet);
-            if (timeout) s.advance(DelayHandler.MAX_HOLD);
-            assertTrue(s.handler.resetRequested());
-            for (int i = 0; i < size; i++) assertSame(packet, s.channel.readInbound());
-            s.finish();
-        }
+    void incomingOverflowFailsOpenAfterLongHold() {
+        Session s = new Session(HOLD);
+        var packet = FACTORY.newInstance(ClientboundSetTimePacket.class);
+        s.channel.writeInbound(packet);
+        s.advance(TimeUnit.MINUTES.toNanos(1));
+        assertFalse(s.handler.resetRequested());
+        for (int i = 1; i <= DelayHandler.CAPACITY; i++) s.channel.writeInbound(packet);
+        assertTrue(s.handler.resetRequested());
+        for (int i = 0; i <= DelayHandler.CAPACITY; i++) assertSame(packet, s.channel.readInbound());
+        assertNull(s.channel.readInbound());
+        s.finish();
     }
 }
