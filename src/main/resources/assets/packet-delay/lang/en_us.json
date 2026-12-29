@@ -32,6 +32,14 @@
   "delaypackets.sim.player.opacity": "Player opacity",
   "delaypackets.sim.player.tip": "Last sent movement and pose. Server corrections may differ.",
   "delaypackets.sim.server.ghost": "Server ghosts",
-  "delaypackets.sim.server.opacity": "Server opacity",
-  "delaypackets.sim.server.tip": "Incoming entity and block updates waiting in the buffer. Unpublished singleplayer worlds only."
+  "delaypackets.sim.server.tip": "Received entity and block updates, plus labeled local block predictions. Unpublished singleplayer worlds only.",
+  "delaypackets.sim.server.categories": "Server ghost categories",
+  "delaypackets.sim.server.category.entities": "Entities",
+  "delaypackets.sim.server.category.items": "Dropped items",
+  "delaypackets.sim.server.category.experience": "Experience orbs",
+  "delaypackets.sim.server.category.block_geometry": "Block geometry",
+  "delaypackets.sim.server.category.block_outlines": "Block outlines",
+  "delaypackets.sim.server.category.visible": "Visible",
+  "delaypackets.sim.server.category.opacity": "Opacity",
+  "delaypackets.ghost.local_prediction": "Local prediction"
 }

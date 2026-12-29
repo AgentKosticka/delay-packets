@@ -16,6 +16,7 @@ abstract class FrustumSubmitProbe {
     @Inject(method="submit",at=@At("HEAD"))
     private void submitted(EntityRenderState state, CameraRenderState camera, double x,double y,double z, PoseStack pose, SubmitNodeCollector collector, CallbackInfo ci) {
         FrustumRegression.submitted(state);
+        com.agentkosticka.SpriteRegression.submitted(state);
         com.agentkosticka.OutgoingInterpolationRegression.submitted(state);
     }
 }

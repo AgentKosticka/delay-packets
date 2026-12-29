@@ -68,9 +68,17 @@ public final class Menu implements ModMenuApi {
                 ghosts.addEntry(entries.startBooleanToggle(text("server.ghost"), settings.showPending)
                         .setDefaultValue(true).setTooltip(text("server.tip"))
                         .setSaveConsumer(value -> settings.showPending = value).build());
-                ghosts.addEntry(entries.startIntSlider(text("server.opacity"), settings.serverGhostOpacity, 0, 100)
-                        .setDefaultValue(50).setTextGetter(v -> Component.literal(v + "%"))
-                        .setSaveConsumer(value -> settings.serverGhostOpacity = value).build());
+                var serverCategories = entries.startSubCategory(text("server.categories")).setExpanded(false);
+                for (var category : GhostAppearance.ServerCategory.values()) {
+                    var group = entries.startSubCategory(text("server.category." + category.label)).setExpanded(false);
+                    group.add(entries.startBooleanToggle(text("server.category.visible"), settings.shown(category))
+                            .setDefaultValue(true).setSaveConsumer(value -> settings.setShown(category, value)).build());
+                    group.add(entries.startIntSlider(text("server.category.opacity"), settings.opacity(category), 0, 100)
+                            .setDefaultValue(50).setTextGetter(v -> Component.literal(v + "%"))
+                            .setSaveConsumer(value -> settings.setOpacity(category, value)).build());
+                    serverCategories.add(group.build());
+                }
+                ghosts.addEntry(serverCategories.build());
                 var general = builder.getOrCreateCategory(Component.literal("General"));
                 general.addEntry(entries.startBooleanToggle(Component.literal("Chat messages"), settings.chatFeedback)
                         .setDefaultValue(true).setSaveConsumer(value -> settings.chatFeedback = value).build());

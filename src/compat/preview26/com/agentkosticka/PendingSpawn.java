@@ -28,6 +28,10 @@ import net.minecraft.world.entity.animal.pig.PigVariants;
 import net.minecraft.world.entity.animal.wolf.WolfVariant;
 import net.minecraft.world.entity.monster.cubemob.AbstractCubeMob;
 import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.ItemDisplayContext;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.ExperienceOrb;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -59,6 +63,8 @@ public final class PendingSpawn {
     private final EntityType<?> type;
     private final PendingMotion.Aim spawn;
     private boolean invisible, baby, sheared;
+    private ItemStack item = ItemStack.EMPTY;
+    private int orbValue;
     private Pose pose = Pose.STANDING;
     private int size = 1;
     private DyeColor woolColor = DyeColor.WHITE;
@@ -75,10 +81,28 @@ public final class PendingSpawn {
                 packet.getYRot(), packet.getXRot(), packet.getYHeadRot());
     }
 
+    private PendingSpawn(Entity entity) {
+        id = entity.getId(); type = entity.getType();
+        spawn = new PendingMotion.Aim(entity.getPositionCodec().getBase(),
+                entity.getYRot(), entity.getXRot(), entity.getYHeadRot());
+        invisible = entity.isInvisible();
+        if (entity instanceof ItemEntity drop) item = drop.getItem().copy();
+        if (entity instanceof ExperienceOrb xp) orbValue = xp.getValue();
+    }
+
+    public static PendingSpawn forExisting(Entity entity) { return new PendingSpawn(entity); }
+    public static boolean isDropType(EntityType<?> type) {
+        return type == EntityTypes.ITEM || type == EntityTypes.EXPERIENCE_ORB;
+    }
+    public static boolean isPreviewType(EntityType<?> type) { return isMobType(type) || isDropType(type); }
+    public void take(int amount) {
+        if (type == EntityTypes.ITEM && amount > 0 && !item.isEmpty()) item.shrink(Math.min(amount,item.getCount()));
+    }
+
     public int id() { return id; }
     public EntityType<?> type() { return type; }
     public PendingMotion.Target initial() { return new PendingMotion.Target(spawn); }
-    public boolean visible() { return !invisible; }
+    public boolean visible() { return !invisible && (type != EntityTypes.ITEM || !item.isEmpty()); }
     public boolean mob() { return isMobType(type); }
 
     /** Marker fallback covers ordinary living mob categories, not players or utility entities. */
@@ -101,6 +125,11 @@ public final class PendingSpawn {
         static EntityDataAccessor<Integer> size() { return ID_SIZE; }
     }
 
+    private abstract static class OrbKeys extends ExperienceOrb {
+        private OrbKeys(EntityType<? extends ExperienceOrb> type, Level level) { super(type, level); }
+        static EntityDataAccessor<Integer> value() { return DATA_VALUE; }
+    }
+
     private static boolean matches(SynchedEntityData.DataValue<?> item, EntityDataAccessor<?> key) {
         return item.id() == key.id() && item.serializer() == key.serializer();
     }
@@ -120,7 +149,13 @@ public final class PendingSpawn {
         Boolean hidden = invisibilityChange(packet);
         if (hidden != null) invisible = hidden;
         for (var item : packet.packedItems()) {
-            if (matches(item, EntityKeys.pose()) && item.value() instanceof Pose value) {
+            if (type == EntityTypes.ITEM && item.serializer() == EntityDataSerializers.ITEM_STACK
+                    && item.value() instanceof ItemStack received) {
+                this.item = received.copy();
+            } else if (type == EntityTypes.EXPERIENCE_ORB && matches(item, OrbKeys.value())
+                    && item.value() instanceof Integer received) {
+                orbValue = received;
+            } else if (matches(item, EntityKeys.pose()) && item.value() instanceof Pose value) {
                 pose = value;
             } else if (BABY_TYPES.contains(type) && item.id() == 16
                     && item.serializer() == EntityDataSerializers.BOOLEAN && item.value() instanceof Boolean value) {
@@ -158,6 +193,45 @@ public final class PendingSpawn {
     }
 
     public AABB bounds(Vec3 position) { return dimensions().makeBoundingBox(position); }
+
+    /** Sprite states are made from actual received or already-delivered data, not a synthetic entity. */
+    public EntityRenderState renderState(Minecraft client, PendingMotion motion, Vec3 eye) {
+        if (!isDropType(type)) return render(client,motion,eye);
+        if (!PendingView.allowed(client) || !visible()) return null;
+        Vec3 position = motion.aim().position();
+        BlockPos at = BlockPos.containing(position);
+        if (!client.level.hasChunkAt(at)) return null;
+        EntityRenderState state;
+        if (type == EntityTypes.ITEM) {
+            ItemEntityRenderState drop = new ItemEntityRenderState();
+            drop.count = ItemClusterRenderState.getRenderedAmount(item.getCount());
+            drop.seed = ItemClusterRenderState.getSeedForItemStack(item);
+            // The real drop's random bob phase is not transmitted; use a stable visual phase.
+            drop.bobOffset = ((id & 255) / 255f) * (float)(Math.PI * 2);
+            try {
+                client.getItemModelResolver().updateForTopItem(drop.item, item, ItemDisplayContext.GROUND,
+                        client.level, null, id);
+            } catch (RuntimeException unsupported) { return null; }
+            if (drop.item.isEmpty()) return null;
+            state = drop;
+        } else {
+            var orb = new ExperienceOrbRenderState();
+            int[] thresholds = {3,7,17,37,73,149,307,617,1237,2477};
+            while (orb.icon < thresholds.length && orbValue >= thresholds[orb.icon]) orb.icon++;
+            state = orb;
+        }
+        state.entityType = type;
+        state.x = position.x; state.y = position.y; state.z = position.z;
+        state.distanceToCameraSq = eye.distanceToSqr(position);
+        state.ageInTicks = motion.age();
+        var dimensions = dimensions();
+        state.boundingBoxWidth = dimensions.width(); state.boundingBoxHeight = dimensions.height();
+        state.eyeHeight = dimensions.eyeHeight();
+        state.lightCoords = LightCoordsUtil.getLightCoords(client.level, at);
+        if (type == EntityTypes.EXPERIENCE_ORB)
+            state.lightCoords = LightCoordsUtil.withBlock(state.lightCoords, Math.min(15,LightCoordsUtil.block(state.lightCoords)+7));
+        return state;
+    }
 
     /** Fresh detached state from a vanilla renderer, or null for a bounded marker.
      * Textures without a received non-default variant use that mob's ordinary

@@ -94,7 +94,8 @@ final class DelayHandler extends ChannelDuplexHandler {
     private long publishedGeneration = -1;
 
     private static boolean previewable(Packet<?> packet) {
-        return packet instanceof ClientboundBundlePacket || PacketRules.entity(packet) || PacketRules.block(packet);
+        return packet instanceof ClientboundBundlePacket || packet instanceof ClientboundTakeItemEntityPacket
+                || PacketRules.entity(packet) || PacketRules.block(packet);
     }
 
     void publishPending() {

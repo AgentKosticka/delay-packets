@@ -2,8 +2,10 @@ package com.agentkosticka.mixin;
 
 import com.agentkosticka.GhostRenderState;
 import com.agentkosticka.GhostAppearance;
+import com.agentkosticka.GhostAppearance.ServerCategory;
 import com.agentkosticka.PendingView;
 import com.agentkosticka.PendingBlocks;
+import com.agentkosticka.PendingBlockPrediction;
 import com.agentkosticka.PendingMotion;
 import com.agentkosticka.PendingSpawn;
 import com.agentkosticka.PendingDeath;
@@ -24,6 +26,8 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.*;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.PositionMoveRotation;
 import net.minecraft.world.entity.PositionPath;
@@ -47,13 +51,14 @@ abstract class PendingRender {
     @Unique private final Map<Entity, PendingMotion.Target> delayPackets$entities = new LinkedHashMap<>();
     @Unique private final Map<BlockPos, BlockState> delayPackets$blocks = new LinkedHashMap<>();
 
+    @Unique private final Map<Entity, PendingSpawn> delayPackets$dropStates = new java.util.IdentityHashMap<>();
     @Unique private final Map<Integer, SpawnPreview> delayPackets$spawns = new LinkedHashMap<>();
     @Unique private final Map<Packet<?>, PendingMotion> delayPackets$spawnMotions = new java.util.IdentityHashMap<>();
     @Unique private final java.util.Set<Integer> delayPackets$invisible = new java.util.HashSet<>();
 
     @Unique private void delayPackets$clear() {
         delayPackets$motions.clear(); delayPackets$entities.clear(); delayPackets$blocks.clear();
-        delayPackets$spawns.clear(); delayPackets$spawnMotions.clear(); delayPackets$invisible.clear();
+        delayPackets$spawns.clear(); delayPackets$spawnMotions.clear(); delayPackets$invisible.clear(); delayPackets$dropStates.clear();
         delayPackets$lastSnapshot = java.util.List.of();
     }
 
@@ -70,26 +75,27 @@ abstract class PendingRender {
         Minecraft client = Minecraft.getInstance();
         var queued = PendingView.aligned(client, () ->
                 ((ClientReadQueueAccess)(Object)client.packetProcessor()).delayPackets$queuedReads().isEmpty());
-        if (queued != null && queued.isEmpty()) { delayPackets$clear(); return; }
-        if (queued != null && queued != delayPackets$lastSnapshot) {
+        if (!PendingView.allowed(client)) { delayPackets$clear(); return; }
+        if (queued != null && queued.isEmpty()) { delayPackets$clear(); }
+        else if (queued != null && queued != delayPackets$lastSnapshot) {
             delayPackets$lastSnapshot = queued;
             delayPackets$entities.clear(); delayPackets$blocks.clear();
-            delayPackets$spawns.clear(); delayPackets$invisible.clear();
+            delayPackets$spawns.clear(); delayPackets$invisible.clear(); delayPackets$dropStates.clear();
             var removed = new java.util.HashSet<Integer>();
             for (var packet : queued) collect(client, packet, delayPackets$entities, delayPackets$blocks,
-                    delayPackets$spawns, delayPackets$invisible, removed);
+                    delayPackets$spawns, delayPackets$dropStates, delayPackets$invisible, removed);
             delayPackets$motions.keySet().retainAll(delayPackets$entities.keySet());
             var activeSpawns = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<Packet<?>, Boolean>());
             for (var spawn : delayPackets$spawns.values()) activeSpawns.add(spawn.packet());
             delayPackets$spawnMotions.keySet().retainAll(activeSpawns);
         }
-        int alpha = GhostAppearance.serverAlpha();
         Vec3 eye = camera.position();
         float partial = time.getGameTimeDeltaPartialTick(true);
         float ticks = client.isPaused() ? 0 : time.getGameTimeDeltaTicks();
-        var nonLiving = new java.util.ArrayList<AABB>();
+        var markers = new java.util.ArrayList<Map.Entry<AABB, Integer>>();
         for (var entry : delayPackets$entities.entrySet()) {
             var entity = entry.getKey(); var target = entry.getValue();
+            int alpha = entityAlpha(entity.getType());
             if (entity == client.player || entity.isInvisible() || entity.isRemoved() || delayPackets$invisible.contains(entity.getId())) continue;
             Vec3 actual = entity.getPosition(partial);
             var motion = delayPackets$motions.computeIfAbsent(entity, key -> {
@@ -100,6 +106,7 @@ abstract class PendingRender {
             });
             motion.observe(target);
             motion.advance(ticks);
+            if (alpha == 0) continue;
             var aim = motion.aim();
             Vec3 position = aim.position();
             boolean pendingDeath = motion.deathTime() > 0 && entity instanceof LivingEntity live && live.deathTime <= 0;
@@ -108,67 +115,114 @@ abstract class PendingRender {
             AABB box = actualBox.move(position.subtract(actual));
             // The real mob may be outside the camera, but only the preview's own
             // interpolated bounds decide its screen visibility. Both remain depth/LOS gated.
-            if (!frustum.isVisible(box)
+            if (!client.level.hasChunkAt(BlockPos.containing(position)) || !frustum.isVisible(box)
                     || !visible(client, eye, actualBox.getCenter(), null)
                     || !visible(client, eye, box.getCenter(), null)) continue;
-            if (!(entity instanceof LivingEntity)) { nonLiving.add(box); continue; }
-            EntityRenderState ghost = client.getEntityRenderDispatcher().getRenderer(entity).createRenderState(entity, partial);
-            if (!(ghost instanceof LivingEntityRenderState living)) continue;
-            submit(state, living, motion, target, eye, alpha);
+            if (isDrop(entity.getType())) {
+                var drop = delayPackets$dropStates.get(entity);
+                if (drop == null || !drop.visible()) continue;
+                var ghost = drop.renderState(client, motion, eye);
+                if (ghost == null) markers.add(Map.entry(box, alpha));
+                else submit(state, ghost, motion, target, eye, alpha);
+            } else if (entity instanceof LivingEntity) {
+                var ghost = client.getEntityRenderDispatcher().getRenderer(entity).createRenderState(entity, partial);
+                if (ghost instanceof LivingEntityRenderState) submit(state, ghost, motion, target, eye, alpha);
+            } else markers.add(Map.entry(box, alpha));
         }
         // Received spawns have no ClientLevel entity yet. Render detached vanilla
         // states (or a bounded marker), never create/register/tick a game entity.
         for (var value : delayPackets$spawns.values()) {
             var spawn = value.spawn(); var target = value.target();
+            int alpha = entityAlpha(spawn.type());
             if (client.level.getEntity(spawn.id()) != null || !spawn.visible()) continue;
             var motion = delayPackets$spawnMotions.computeIfAbsent(value.packet(), key ->
                     new PendingMotion(spawn.initial().aim(), spawn.type().updateInterval(), 0, 0, 0));
             motion.observe(target);
             motion.advance(ticks);
+            if (alpha == 0) continue;
             Vec3 position = motion.aim().position();
             if (eye.distanceToSqr(position) > 64*64 || !client.level.hasChunkAt(BlockPos.containing(position))) continue;
             AABB box = spawn.bounds(position);
             if (!frustum.isVisible(box) || !visible(client, eye, box.getCenter(), null)) continue;
-            var living = spawn.render(client, motion, eye);
-            if (living == null) nonLiving.add(box);
-            else submit(state, living, motion, target, eye, alpha);
+            var ghost = spawn.renderState(client, motion, eye);
+            if (ghost == null) markers.add(Map.entry(box, alpha));
+            else submit(state, ghost, motion, target, eye, alpha);
         }
-        // Depth-tested baked geometry plus markers for changes that would otherwise overlap the old block.
+        // Geometry and outlines are independent. If the server ghost master or
+        // either category is off, never submit that category's geometry.
+        int geometryAlpha = GhostAppearance.serverAlpha(ServerCategory.BLOCK_GEOMETRY);
+        int outlineAlpha = GhostAppearance.serverAlpha(ServerCategory.BLOCK_OUTLINES);
         try (var collector = ((LevelExtractor)(Object)this).collectPerFrameMainThreadGizmos()) {
-            for (var box : nonLiving) Gizmos.cuboid(box, GizmoStyle.strokeAndFill(GhostAppearance.tint(0x9ed6ff, alpha), 1, GhostAppearance.tint(0x9ed6ff, alpha)));
-            for (var entry : delayPackets$blocks.entrySet()) {
-                BlockPos pos = entry.getKey(); Vec3 center = Vec3.atCenterOf(pos);
-                if (center.distanceToSqr(eye) > 48*48 || !client.level.hasChunkAt(pos)
-                        || !frustum.isVisible(new AABB(pos))
-                        || !visible(client, eye, center, pos)) continue;
+            for (var marker : markers) {
+                int color = GhostAppearance.tint(0x9ed6ff, marker.getValue());
+                Gizmos.cuboid(marker.getKey(), GizmoStyle.strokeAndFill(color, 1, color));
+            }
+            if (geometryAlpha > 0 || outlineAlpha > 0) for (var entry : delayPackets$blocks.entrySet()) {
+                BlockPos pos = entry.getKey();
+                if (!visibleBlock(client, frustum, eye, pos)) continue;
                 BlockState old = client.level.getBlockState(pos), next = entry.getValue();
                 if (old == next) continue;
-                boolean drawn = PendingBlocks.extract(client, state, pos, next, alpha);
-                if (!drawn || !old.isAir()) {
-                    int color = GhostAppearance.tint(next.isAir() ? 0xe08787 : 0x9ed6ff, alpha);
-                    Gizmos.cuboid(new AABB(pos).inflate(0.012), GizmoStyle.strokeAndFill(color, 1,
-                            drawn ? 0 : GhostAppearance.tint(next.isAir() ? 0xe08787 : 0x9ed6ff, Math.max(1, alpha/3))));
+                boolean drawn = geometryAlpha > 0 && PendingBlocks.extract(client, state, pos, next, geometryAlpha);
+                if (outlineAlpha > 0) {
+                    int color = blockColor(next, outlineAlpha);
+                    PendingBlockPrediction.outline(pos, color, false);
+                    // Match the existing fallback fill for an unavailable model/removal,
+                    // but do not bring back geometry when its independent switch is off.
+                    if (!drawn && geometryAlpha > 0)
+                        Gizmos.cuboid(new AABB(pos).inflate(0.012), GizmoStyle.fill(blockColor(next, Math.max(1, outlineAlpha / 3))));
+                }
+            }
+            // Own place/break predictions are already applied to the live client.
+            // Compare them with native retained verified state, never assert that
+            // an unsent local prediction is an authoritative server action.
+            if (outlineAlpha > 0 && PendingView.predictionActive(client)) {
+                for (var prediction : PendingBlockPrediction.snapshot(client, true)) {
+                    BlockPos pos = prediction.pos();
+                    if (!visibleBlock(client, frustum, eye, pos)) continue;
+                    BlockState received = delayPackets$blocks.get(pos);
+                    if (received != null && received != prediction.predictedState()) continue; // queued server correction already drawn above
+                    PendingBlockPrediction.outline(pos, blockColor(prediction.predictedState(), outlineAlpha),
+                            received == null);
                 }
             }
         }
     }
 
-    private static void submit(LevelRenderState state, LivingEntityRenderState ghost, PendingMotion motion,
+    private static boolean visibleBlock(Minecraft client, Frustum frustum, Vec3 eye, BlockPos pos) {
+        Vec3 center = Vec3.atCenterOf(pos);
+        return center.distanceToSqr(eye) <= 48 * 48 && client.level.hasChunkAt(pos)
+                && frustum.isVisible(new AABB(pos)) && visible(client, eye, center, pos);
+    }
+
+    private static int blockColor(BlockState state, int alpha) {
+        return GhostAppearance.tint(state.isAir() ? 0xe08787 : 0x9ed6ff, alpha);
+    }
+
+    private static boolean isDrop(EntityType<?> type) { return type == EntityTypes.ITEM || type == EntityTypes.EXPERIENCE_ORB; }
+
+    private static int entityAlpha(EntityType<?> type) {
+        return GhostAppearance.serverAlpha(type == EntityTypes.ITEM ? ServerCategory.ITEMS
+                : type == EntityTypes.EXPERIENCE_ORB ? ServerCategory.EXPERIENCE : ServerCategory.ENTITIES);
+    }
+
+    private static void submit(LevelRenderState state, EntityRenderState ghost, PendingMotion motion,
                                PendingMotion.Target target, Vec3 eye, int alpha) {
         var aim = motion.aim(); Vec3 position = aim.position();
         ghost.x = position.x; ghost.y = position.y; ghost.z = position.z;
         ghost.ageInTicks = motion.age();
         ghost.distanceToCameraSq = eye.distanceToSqr(position);
-        ghost.walkAnimationSpeed = motion.speed();
-        ghost.walkAnimationPos = motion.phase();
-        ghost.bodyRot = aim.yaw();
-        ghost.yRot = Mth.wrapDegrees(aim.headYaw() - aim.yaw());
-        ghost.xRot = aim.pitch();
-        ghost.deathTime = Math.max(ghost.deathTime, motion.deathTime());
-        ghost.hasRedOverlay |= motion.hurt() || motion.deathTime() > 0;
-        if (ghost instanceof ArmedEntityRenderState armed && target.swing() != null) {
-            armed.currentSwing = motion.swing();
-            armed.swingAnimation = motion.swingProgress();
+        if (ghost instanceof LivingEntityRenderState living) {
+            living.walkAnimationSpeed = motion.speed();
+            living.walkAnimationPos = motion.phase();
+            living.bodyRot = aim.yaw();
+            living.yRot = Mth.wrapDegrees(aim.headYaw() - aim.yaw());
+            living.xRot = aim.pitch();
+            living.deathTime = Math.max(living.deathTime, motion.deathTime());
+            living.hasRedOverlay |= motion.hurt() || motion.deathTime() > 0;
+            if (living instanceof ArmedEntityRenderState armed && target.swing() != null) {
+                armed.currentSwing = motion.swing();
+                armed.swingAnimation = motion.swingProgress();
+            }
         }
         GhostRenderState.mark(ghost, alpha);
         state.entityRenderStates.add(ghost);
@@ -216,6 +270,7 @@ abstract class PendingRender {
         if (packet instanceof ClientboundDamageEventPacket hurt) return hurt.entityId();
         if (packet instanceof ClientboundEntityEventPacket event && PendingDeath.isDeath(event)) return PendingDeath.entityId(event);
         if (packet instanceof ClientboundSetEntityDataPacket data) return data.id();
+        if (packet instanceof ClientboundTakeItemEntityPacket take) return take.itemId();
         return Integer.MIN_VALUE;
     }
 
@@ -255,20 +310,20 @@ abstract class PendingRender {
 
     private static void collect(Minecraft mc, Packet<?> packet, Map<Entity, PendingMotion.Target> entities,
                                 Map<BlockPos, BlockState> blocks, Map<Integer, SpawnPreview> spawns,
-                                java.util.Set<Integer> invisible, java.util.Set<Integer> removed) {
+                                Map<Entity, PendingSpawn> drops, java.util.Set<Integer> invisible, java.util.Set<Integer> removed) {
         if (packet instanceof ClientboundBundlePacket bundle) {
-            for (var child : bundle.subPackets()) collect(mc, child, entities, blocks, spawns, invisible, removed);
+            for (var child : bundle.subPackets()) collect(mc, child, entities, blocks, spawns, drops, invisible, removed);
             return;
         }
         if (packet instanceof ClientboundRemoveEntitiesPacket removal) {
             for (int id : removal.entityIds()) {
-                removed.add(id); entities.remove(mc.level.getEntity(id)); spawns.remove(id); invisible.remove(id);
+                removed.add(id); var entity = mc.level.getEntity(id); entities.remove(entity); drops.remove(entity); spawns.remove(id); invisible.remove(id);
             }
             return;
         }
         if (packet instanceof ClientboundAddEntityPacket add) {
             if (mc.level.getEntity(add.getId()) == null && entities.size() + spawns.size() < 128
-                    && PendingSpawn.isMobType(add.getType())
+                    && PendingSpawn.isPreviewType(add.getType())
                     && new Vec3(add.getX(), add.getY(), add.getZ()).distanceToSqr(mc.player.position()) <= 80*80) {
                 var spawn = new PendingSpawn(add);
                 removed.remove(add.getId()); invisible.remove(add.getId());
@@ -293,12 +348,22 @@ abstract class PendingRender {
             }
             var old = entities.getOrDefault(entity, begin(entity));
             var next = changed(packet, old, entity instanceof LivingEntity);
-            if (next != old || entities.containsKey(entity) || invisible.contains(id)) entities.put(entity, next);
+            if (isDrop(entity.getType())) {
+                var drop = drops.computeIfAbsent(entity, PendingSpawn::forExisting);
+                if (drop != null) {
+                    if (packet instanceof ClientboundSetEntityDataPacket data) drop.metadata(data);
+                    if (packet instanceof ClientboundTakeItemEntityPacket take) drop.take(take.amount());
+                }
+            }
+            if (next != old || entities.containsKey(entity) || invisible.contains(id)
+                    || (drops.containsKey(entity) && (packet instanceof ClientboundSetEntityDataPacket || packet instanceof ClientboundTakeItemEntityPacket)))
+                entities.put(entity, next);
         } else {
             var spawn = spawns.get(id);
             if (spawn == null) return;
             if (packet instanceof ClientboundSetEntityDataPacket data) spawn.spawn().metadata(data);
-            spawns.put(id, new SpawnPreview(spawn.packet(), spawn.spawn(), changed(packet, spawn.target(), true)));
+            if (packet instanceof ClientboundTakeItemEntityPacket take) spawn.spawn().take(take.amount());
+            spawns.put(id, new SpawnPreview(spawn.packet(), spawn.spawn(), changed(packet, spawn.target(), spawn.spawn().mob())));
         }
     }
 }

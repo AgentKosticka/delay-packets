@@ -7,8 +7,17 @@ import java.util.List;
 public final class PendingView {
     private static DelayHandler handler;
     private static net.minecraft.client.multiplayer.ClientLevel world;
+    private static net.minecraft.client.multiplayer.ClientLevel predictionWorld;
     static void set(DelayHandler next) { world = Minecraft.getInstance().level; handler = next; }
-    public static void clear() { handler = null; world = null; }
+    static void clearPending() { handler = null; world = null; }
+    public static void clear() { clearPending(); predictionWorld = null; }
+    static void predictionActive(Minecraft client, boolean active) {
+        predictionWorld = active ? client.level : null;
+    }
+    public static boolean predictionActive(Minecraft client) {
+        return allowed(client) && predictionWorld == client.level
+                && GhostAppearance.serverAlpha(GhostAppearance.ServerCategory.BLOCK_OUTLINES) > 0;
+    }
     public static boolean allowed(Minecraft client) {
         var server = client.getSingleplayerServer();
         return server != null && !server.isPublished() && client.player != null && client.level != null

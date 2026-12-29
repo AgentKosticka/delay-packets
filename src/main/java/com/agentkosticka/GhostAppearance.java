@@ -17,9 +17,24 @@ public final class GhostAppearance {
                 && playerAlpha() > 0;
     }
 
+    public enum ServerCategory {
+        ENTITIES("entities", "serverEntitiesOpacity"), ITEMS("items", "serverItemsOpacity"),
+        EXPERIENCE("experience", "serverExperienceOpacity"), BLOCK_GEOMETRY("block_geometry", "serverBlockGeometryOpacity"),
+        BLOCK_OUTLINES("block_outlines", "serverBlockOutlinesOpacity");
+        final String label, opacityKey;
+        ServerCategory(String label, String opacityKey) { this.label = label; this.opacityKey = opacityKey; }
+    }
+
+    static int serverAlpha(Settings settings, ServerCategory category) {
+        return settings.showPending && settings.shown(category) ? alpha(settings.opacity(category)) : 0;
+    }
+    public static int serverAlpha(ServerCategory category) {
+        return serverAlpha(PacketDelayClient.SETTINGS, category);
+    }
     public static int serverAlpha() {
-        var settings = PacketDelayClient.SETTINGS;
-        return settings.showPending ? alpha(settings.serverGhostOpacity) : 0;
+        int highest = 0;
+        for (var category : ServerCategory.values()) highest = Math.max(highest, serverAlpha(category));
+        return highest;
     }
 
     public static int tint(int rgb, int alpha) { return (alpha << 24) | (rgb & 0x00ffffff); }

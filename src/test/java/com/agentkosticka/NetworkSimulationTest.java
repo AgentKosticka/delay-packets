@@ -202,6 +202,28 @@ class NetworkSimulationTest {
         assertEquals(0,Settings.load(f).playerGhostOpacity);assertEquals(100,Settings.load(f).serverGhostOpacity);
     }
 
+    @Test void categoryAppearanceMigratesMissingFieldsAndPreservesExplicitZero(@TempDir Path temp) throws Exception {
+        Path f = temp.resolve("dp-data.json");
+        Files.writeString(f, "{\"serverGhostOpacity\":72,\"serverItemsOpacity\":0,\"showServerEntities\":false,\"serverBlockGeometryOpacity\":125}");
+        var s = Settings.load(f);
+        var entities = GhostAppearance.ServerCategory.ENTITIES;
+        var items = GhostAppearance.ServerCategory.ITEMS;
+        var xp = GhostAppearance.ServerCategory.EXPERIENCE;
+        var geometry = GhostAppearance.ServerCategory.BLOCK_GEOMETRY;
+        var outlines = GhostAppearance.ServerCategory.BLOCK_OUTLINES;
+        assertEquals(72, s.opacity(entities)); assertFalse(s.shown(entities));
+        assertEquals(0, s.opacity(items)); assertTrue(s.shown(items));
+        assertEquals(72, s.opacity(xp)); assertEquals(100, s.opacity(geometry)); assertEquals(72, s.opacity(outlines));
+        assertEquals(0, GhostAppearance.serverAlpha(s, entities)); assertEquals(0, GhostAppearance.serverAlpha(s, items));
+        assertEquals(184, GhostAppearance.serverAlpha(s, xp)); assertEquals(255, GhostAppearance.serverAlpha(s, geometry));
+        s.setOpacity(items, 35); s.setShown(geometry, false); s.setOpacity(outlines, 0); s.showPending = false; s.save(f);
+        var t = Settings.load(f);
+        for (var c : GhostAppearance.ServerCategory.values()) assertEquals(0, GhostAppearance.serverAlpha(t, c));
+        t.showPending = true;
+        assertEquals(89, GhostAppearance.serverAlpha(t, items)); assertEquals(0, GhostAppearance.serverAlpha(t, geometry));
+        assertEquals(184, GhostAppearance.serverAlpha(t, xp)); assertEquals(0, GhostAppearance.serverAlpha(t, outlines));
+    }
+
     @Test void oldConfigAndRoundTrip(@TempDir Path temp) throws Exception {
         Path f = temp.resolve("dp-data.json"); Files.writeString(f, "{\"showClone\":false}");
         var s = Settings.load(f); assertEquals(NetworkProfile.NONE,s.network()); assertFalse(s.showClone);

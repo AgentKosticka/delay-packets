@@ -101,6 +101,8 @@ public final class PendingGhostProbe {
         blocks.put(pos.immutable(), new BlockSample(Set.copyOf(textures), alpha));
     }
 
+    public static synchronized boolean blockSubmitted(BlockPos pos) { return blocks.containsKey(pos); }
+
     public static synchronized boolean blockAt(BlockPos pos, String texture, int alpha) {
         var block = blocks.get(pos);
         return block != null && block.alpha() == alpha && block.textures().contains(texture);

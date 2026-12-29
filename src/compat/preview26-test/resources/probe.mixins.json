@@ -2,6 +2,6 @@
   "required": true,
   "package": "com.agentkosticka.mixin",
   "compatibilityLevel": "JAVA_17",
-  "client": ["RenderProbe", "SlimeRenderProbe", "SnowRenderProbe", "PendingRenderProbe", "PendingBlockRenderProbe", "GenericLayerRenderProbe", "OutboundProbe", "FrustumRenderProbe", "FrustumSubmitProbe", "OutgoingInterpolationExtractProbe", "GhostMotionProbe"],
+  "client": ["RenderProbe", "SlimeRenderProbe", "SnowRenderProbe", "PendingRenderProbe", "PendingBlockRenderProbe", "PredictionOutlineProbe", "GenericLayerRenderProbe", "OutboundProbe", "FrustumRenderProbe", "FrustumSubmitProbe", "OutgoingInterpolationExtractProbe", "GhostMotionProbe", "SpriteItemOpacityProbe", "SpriteOrbOpacityProbe"],
   "injectors": { "defaultRequire": 1 }
 }

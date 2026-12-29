@@ -103,13 +103,14 @@ public final class PacketDelayClient implements ClientModInitializer {
         }
         controls = next;
         framesEnabled = visible;
+        PendingView.predictionActive(client, controls.previewIncoming() || controls.trackingPlayerGhost());
         if (handler != null && PendingView.allowed(client) && controls.previewIncoming()) {
             publishingPending = true;
             var target = handler;
             PendingView.set(target);
             channel.eventLoop().execute(target::publishPending);
         } else {
-            PendingView.clear();
+            PendingView.clearPending();
             if (publishingPending && handler != null) {
                 var target = handler; channel.eventLoop().execute(target::clearPendingSnapshot);
             }

@@ -94,6 +94,12 @@ public final class ClientTest implements ClientModInitializer {
     }
 
     public void onInitializeClient() {
+        if (Boolean.getBoolean("delayPackets.blockPredictionRegression")) {
+            new BlockPredictionRegression().onInitializeClient(); return;
+        }
+        if (Boolean.getBoolean("delayPackets.spriteRegression")) {
+            new SpriteRegression().onInitializeClient(); return;
+        }
         if (Boolean.getBoolean("delayPackets.outgoingInterpolationRegression")) {
             new OutgoingInterpolationRegression().onInitializeClient(); return;
         }
@@ -173,6 +179,32 @@ public final class ClientTest implements ClientModInitializer {
                     check(toggle.getValue() == before, "ghost toggle did not restore");
                 }
             }
+            var serverCategories = ghostEntries.stream()
+                    .filter(e -> e instanceof me.shedaniel.clothconfig2.gui.entries.SubCategoryListEntry)
+                    .map(e -> (me.shedaniel.clothconfig2.gui.entries.SubCategoryListEntry)e).findFirst().orElseThrow();
+            check(!serverCategories.isExpanded() && serverCategories.getValue().size() == 5, "server ghost categories not expandable");
+            serverCategories.setExpanded(true);
+            int[] opacities = {65,12,0,45,90};
+            for (var category : GhostAppearance.ServerCategory.values()) {
+                var group = serverCategories.getValue().stream()
+                        .filter(e -> e instanceof me.shedaniel.clothconfig2.gui.entries.SubCategoryListEntry sub
+                                && sub.getCategoryName().equals(Component.translatable("delaypackets.sim.server.category." + category.label)))
+                        .map(e -> (me.shedaniel.clothconfig2.gui.entries.SubCategoryListEntry)e).findFirst().orElseThrow();
+                check(!group.isExpanded() && group.getValue().size() == 2, "category missing independent visible/opacity controls");
+                group.setExpanded(true);
+                var toggle = (me.shedaniel.clothconfig2.gui.entries.BooleanListEntry)group.getValue().get(0);
+                var slider = (me.shedaniel.clothconfig2.gui.entries.IntegerSliderEntry)group.getValue().get(1);
+                check(toggle.getValue(), "category default disabled: " + category);
+                slider.setValue(opacities[category.ordinal()]);
+                if (category == GhostAppearance.ServerCategory.ITEMS) {
+                    try {
+                        var field = me.shedaniel.clothconfig2.gui.entries.BooleanListEntry.class.getDeclaredField("buttonWidget");
+                        field.setAccessible(true);
+                        ((net.minecraft.client.gui.components.Button)field.get(toggle)).onPress(new net.minecraft.client.input.KeyEvent(257,0,0,false));
+                    } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+                    check(!toggle.getValue(), "category toggle did not change");
+                }
+            }
             var keys = screen.getCategorizedEntries().get(Component.literal("General")).stream()
                     .filter(e -> e instanceof KeyCodeEntry).map(e -> (KeyCodeEntry)e).toList();
             check(keys.size()==5,"five key bindings absent");
@@ -189,8 +221,18 @@ public final class ClientTest implements ClientModInitializer {
             key(client,"hold.outgoing").setKey(InputConstants.getKey("key.keyboard.r")); KeyMapping.resetMapping();
             client.options.save();
             var saved = Settings.load(PacketDelayClient.FILE);
-            check(saved.playerGhostOpacity == 30 && saved.serverGhostOpacity == 65 && saved.showClone && saved.showPending, "ghost settings did not persist");
-            System.out.println("KEYBINDS PASS: five vanilla bindings; four tabs, two toggles, independent ghost opacity");
+            check(saved.playerGhostOpacity == 30 && saved.showClone && saved.showPending, "master ghost settings did not persist");
+            int[] opacities = {65,12,0,45,90};
+            for (var category : GhostAppearance.ServerCategory.values()) {
+                int opacity = opacities[category.ordinal()];
+                boolean shown = category != GhostAppearance.ServerCategory.ITEMS;
+                check(saved.opacity(category) == opacity && saved.shown(category) == shown, "category did not persist: " + category);
+                check(GhostAppearance.serverAlpha(category) == (shown ? GhostAppearance.alpha(opacity) : 0), "category did not live apply: " + category);
+                PacketDelayClient.SETTINGS.setOpacity(category,65);
+                PacketDelayClient.SETTINGS.setShown(category,true);
+            }
+            PacketDelayClient.SETTINGS.save(PacketDelayClient.FILE);
+            System.out.println("KEYBINDS PASS: five vanilla bindings; four tabs, expandable server categories, independent visibility and opacity");
         }
     }
 
