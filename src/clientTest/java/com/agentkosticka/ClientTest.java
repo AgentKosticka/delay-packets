@@ -78,8 +78,12 @@ public final class ClientTest implements ClientModInitializer {
                 ClientTestHitboxes.enable(client);
             }
             case 29 -> {
+                check(ghost() == null, "coincident ghost was rendered");
+                player.setPos(player.getX(), player.getY(), origin - 3);
+            }
+            case 32 -> {
                 Entity model = ghost();
-                check(model != null && model.getZ() == origin, "missing or displaced ghost");
+                check(model != null && Math.abs(model.getZ() - origin) < 0.01, "missing or displaced ghost");
                 var helmet = ((RemotePlayer) model).getItemBySlot(EquipmentSlot.HEAD);
                 check(helmet.getItem() == Items.DIAMOND_HELMET, "missing ghost equipment");
                 check(helmet != player.getItemBySlot(EquipmentSlot.HEAD), "shared ghost equipment");
@@ -115,11 +119,11 @@ public final class ClientTest implements ClientModInitializer {
                 key(client, "delay.outgoing").setDown(true);
             }
             case 67 -> {
-                check(ghost() != null, "timed ghost absent");
+                check(ghost() == null, "coincident ghost was rendered");
                 player.setPos(player.getX(), player.getY(), origin - 5);
             }
             case 100 -> {
-                check(Math.abs(ghost().getZ() - origin + 5) < 0.01, "timed ghost failed to follow");
+                check(ghost() == null, "timed ghost failed to converge");
                 PacketDelayClient.SETTINGS.showClone = false;
             }
             case 103 -> {

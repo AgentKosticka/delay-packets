@@ -3,7 +3,7 @@
   "id": "packet-delay",
   "version": "${version}",
   "name": "Delay Packets",
-  "description": "Simulate network delay and dropped world updates on your own test server.",
+  "description": "Simulate network delay and TCP-style retries. Inspect queued updates in singleplayer.",
   "authors": ["Agent Kosticka"],
   "contact": {
     "homepage": "https://modrinth.com/mod/delay-packets",

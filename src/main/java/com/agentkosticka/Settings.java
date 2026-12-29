@@ -15,11 +15,40 @@ final class Settings {
     enum Mode { HOLD, TOGGLE }
 
     boolean showClone = true;
+    boolean showPending = true;
     boolean chatFeedback = true;
     Mode delayOutgoing = Mode.HOLD;
     Mode delayIncoming = Mode.HOLD;
     Mode delayBU = Mode.TOGGLE;
     Mode delayEU = Mode.TOGGLE;
+
+    boolean networkEnabled = true;
+    int outgoingDelayMs;
+    int incomingDelayMs;
+    double outgoingLossPercent;
+    double incomingLossPercent;
+    int outgoingMessageLimit = BufferLimits.DEFAULT_MESSAGES;
+    int incomingMessageLimit = BufferLimits.DEFAULT_MESSAGES;
+    int outgoingMemoryMiB = BufferLimits.DEFAULT_MIB;
+    int incomingMemoryMiB = BufferLimits.DEFAULT_MIB;
+    transient long networkRevision;
+
+    NetworkProfile network() {
+        var limits = new BufferLimits(outgoingMessageLimit, incomingMessageLimit, outgoingMemoryMiB, incomingMemoryMiB);
+        var profile = new NetworkProfile(outgoingDelayMs, incomingDelayMs, outgoingLossPercent, incomingLossPercent, limits);
+        return networkEnabled ? profile : profile.withoutEffects();
+    }
+
+    private void sanitizeNetwork() {
+        var safe = new NetworkProfile(outgoingDelayMs, incomingDelayMs, outgoingLossPercent, incomingLossPercent);
+        outgoingDelayMs = safe.outgoingDelayMs();
+        incomingDelayMs = safe.incomingDelayMs();
+        outgoingLossPercent = safe.outgoingLossPercent();
+        incomingLossPercent = safe.incomingLossPercent();
+        var limits = new BufferLimits(outgoingMessageLimit, incomingMessageLimit, outgoingMemoryMiB, incomingMemoryMiB);
+        outgoingMessageLimit = limits.outgoingMessages(); incomingMessageLimit = limits.incomingMessages();
+        outgoingMemoryMiB = limits.outgoingMiB(); incomingMemoryMiB = limits.incomingMiB();
+    }
 
     static Settings load(Path file) {
         if (Files.exists(file)) {
@@ -30,6 +59,7 @@ final class Settings {
                     if (result.delayIncoming == null) result.delayIncoming = Mode.HOLD;
                     if (result.delayBU == null) result.delayBU = Mode.TOGGLE;
                     if (result.delayEU == null) result.delayEU = Mode.TOGGLE;
+                    result.sanitizeNetwork();
                     return result;
                 }
             } catch (IOException | JsonParseException ex) {
@@ -40,6 +70,8 @@ final class Settings {
     }
 
     void save(Path file) {
+        sanitizeNetwork();
+        networkRevision++;
         try {
             Files.createDirectories(file.getParent());
             Path temp = Files.createTempFile(file.getParent(), "dp-data-", ".tmp");

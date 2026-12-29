@@ -16,6 +16,16 @@ The release table covers every stable Minecraft release from 1.19.4 through 26.4
 2. Place the matching Delay Packets JAR in the client’s `mods` folder. Remove older copies first.
 3. To edit settings in-game, also install [Mod Menu](https://modrinth.com/mod/modmenu) and [Cloth Config](https://modrinth.com/mod/cloth-config).
 
+## Network simulation (26.4.1 test build)
+
+In Mod Menu, open Delay Packets → Configure → Network simulation. Both directions have a delay in milliseconds (0–5000) and loss percentage (0–100, decimals accepted). Save to apply. Disable the simulation to retain the values without using them. The General tab also edits the five original keybinds in Minecraft's options.
+
+The percentage controls simulate TCP-style retries at the decoded message level. Each sampled loss adds 200 ms; a later message cannot overtake the retrying message. After 25 failed retries, the simulation releases the backlog and pauses. The separate block/entity discard shortcuts still permanently discard selected updates.
+
+The player ghost uses the last delivered movement, interpolated across ticks. On 26.4.1 it has translucent skin and skin overlays, moving limbs and a delayed punch animation; separate armour and held-item layers are omitted rather than drawn opaque. It disappears within 0.1 block of the real player.
+
+In unpublished single-player worlds, the pending-updates overlay shows already-received movements of known, visible living entities and translucent baked block geometry for loaded blocks with pending changes. Other entity types and block models that cannot be drawn use tinted markers; red marks block removals. It does not show hidden entities, unopened chunks, new spawns, arbitrary metadata, or block-entity contents. The actual entities and chunks are not modified by the overlay.
+
 ## Controls
 
 | Default | Action |
@@ -28,14 +38,14 @@ The release table covers every stable Minecraft release from 1.19.4 through 26.4
 
 Change bindings under Options → Controls → Key Binds → Delay Packets. The one-second delay has a new binding to prevent old R bindings from triggering both actions. A manual hold takes priority over the timer. Releasing both sends the backlog once in order.
 
-The ghost shows the position of your last released movement or the start of your hold. It keeps a copy of the equipment you had when the hold began. It is never registered in the world and cannot push players or receive hits. Server corrections and dropped updates can make its position differ from the server's view.
+The ghost follows your last released movement or the start of your hold. It keeps a copy of the equipment you had when the hold began. It is never registered in the world and cannot push players or receive hits. Server corrections and dropped updates can make its position differ from the server's view.
 
 Settings load at startup from `config/dp-data.json`. The existing `showClone` and `chatFeedback` booleans and `HOLD` or `TOGGLE` values for `delayOutgoing`, `delayIncoming`, `delayBU` and `delayEU` carry over.
 
 ## Delivery and loss
 
 - Each play connection owns separate incoming and outgoing queues. Keepalives pass immediately. Login, respawn and protocol changes reset the buffers. Disconnect discards stale traffic.
-- A manual hold automatically releases after 15 seconds. Each queue holds up to 512 packets. If another packet would overflow either queue, the mod releases both queues and turns the controls off. Server timeouts or disconnects may still occur.
+- A manual hold automatically releases after 15 seconds. Each direction defaults to 16,384 messages and an estimated 128 MiB of decoded payloads. Both limits are independently configurable. Zero disables that configured limit, not the emergency guards (131,072 messages and up to 512 MiB or one quarter of the JVM heap per direction, plus a low-heap check). On 26.4.1, chunk and light data are estimated from their actual byte lengths. The 15-second watchdog only applies to manual holds. On a genuine queue or retry limit, the mod releases the backlog and reports the reason. Server timeouts or disconnects may still occur.
 - Loss filters apply when packets arrive, including updates inside bundles. Discarded packets cannot be recovered by disabling a filter. Rejoin to resynchronize the world.
 
 ## Intended use and authorship

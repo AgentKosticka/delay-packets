@@ -38,6 +38,10 @@ sourceSets.main.java.srcDir "src/compat/platform/${platform}"
 
 def keyCategory = since('1.21.11') ? 'identifier' : since('1.21.9') ? 'category' : 'legacy'
 sourceSets.main.java.srcDir "src/compat/keys/${keyCategory}"
+if (since('26.4')) {
+    sourceSets.main.java.srcDir 'src/compat/preview26'
+    sourceSets.main.resources.srcDir 'src/compat/preview26/resources'
+}
 
 group = 'com.agentkosticka'
 version = "${mod_version}+${minecraft_version}"
@@ -69,15 +73,18 @@ test { useJUnitPlatform() }
 processResources {
     inputs.property 'version', project.version
     inputs.property 'javaVersion', target.jdk
-    filesMatching('fabric.mod.json') { expand(version: project.version, minecraft: minecraft_version, javaVersion: target.jdk) }
+    filesMatching('fabric.mod.json') {
+        expand(version: project.version, minecraft: minecraft_version, javaVersion: target.jdk)
+        if (since('26.4')) filter { it.replace('"packet_delay.mixins.json"', '"packet_delay.mixins.json", "packet_delay.preview26.mixins.json"') }
+    }
 }
 
 if (providers.gradleProperty('clientTest').isPresent()) {
-    sourceSets.main.java.srcDir 'src/clientTest/java'
+    sourceSets.main.java.srcDir (since('26.4') ? 'src/compat/preview26-test' : 'src/clientTest/java')
     def screens = since('26.2') ? 'gui' : 'client'
     sourceSets.main.java.srcDir "src/compat/screens/${screens}"
     def renderTest = since('1.21.9') ? 'extract' : 'render'
-    sourceSets.main.java.srcDir "src/compat/testRender/${renderTest}"
+    if (!since('26.4')) sourceSets.main.java.srcDir "src/compat/testRender/${renderTest}"
     def world = unobfuscated ? 'difficulty' : since('1.21.11') ? 'rules' : since('1.21.2') ? 'lookup' : since('1.20.3') ? 'parent' : 'original'
     sourceSets.main.java.srcDir "src/compat/world/${world}"
     processResources {

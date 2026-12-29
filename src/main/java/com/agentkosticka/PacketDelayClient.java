@@ -26,6 +26,7 @@ public final class PacketDelayClient implements ClientModInitializer {
     private Controls controls = Controls.OFF;
     private boolean waitForRelease;
     private Position start;
+    private long pausedAtRevision = -1;
 
     @Override
     public void onInitializeClient() {
@@ -34,7 +35,14 @@ public final class PacketDelayClient implements ClientModInitializer {
         blocks = register("disable.bu", InputConstants.KEY_INSERT);
         entities = register("disable.eu", InputConstants.KEY_END);
         timed = register("delay.outgoing", InputConstants.UNKNOWN.getValue());
+        ExtraPackets.registerPreview();
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+    }
+
+    static KeyMapping[] keys() {
+        return java.util.Arrays.stream(Minecraft.getInstance().options.keyMappings)
+                .filter(key -> key.getName().startsWith("key.delaypackets.keybinding."))
+                .toArray(KeyMapping[]::new);
     }
 
     private KeyMapping register(String action, int code) {
@@ -46,6 +54,7 @@ public final class PacketDelayClient implements ClientModInitializer {
         ClientPacketListener current = client.getConnection();
         if (owner != client.player || current != listener || client.level == null
                 || client.player == null || !client.player.isAlive() || current == null) {
+            if (current != listener) pausedAtRevision = -1;
             detach();
             owner = client.player;
             listener = current;
@@ -53,7 +62,11 @@ public final class PacketDelayClient implements ClientModInitializer {
             return;
         }
         if (handler != null && handler.resetRequested()) {
-            if (SETTINGS.chatFeedback) ClientPlatform.message(owner, Component.translatable("delaypackets.reset"));
+            boolean pause = handler.safetyTripped() && controls.network().hasEffects();
+            if (pause) pausedAtRevision = SETTINGS.networkRevision;
+            if (SETTINGS.chatFeedback) ClientPlatform.message(owner, Component.translatable(
+                    pause ? "delaypackets.sim.paused" : "delaypackets.reset",
+                    handler.resetReason()));
             detach();
             waitForRelease = true;
         }
@@ -67,7 +80,8 @@ public final class PacketDelayClient implements ClientModInitializer {
                 read(in, SETTINGS.delayIncoming, controls.holdIn()),
                 read(blocks, SETTINGS.delayBU, controls.blocks()),
                 read(entities, SETTINGS.delayEU, controls.entities()),
-                read(timed, Settings.Mode.HOLD, controls.timed()));
+                read(timed, Settings.Mode.HOLD, controls.timed()),
+                pausedAtRevision == SETTINGS.networkRevision ? SETTINGS.network().withoutEffects() : SETTINGS.network());
         if (!next.equals(controls)) {
             if (!controls.delaying() && next.delaying()) start = Position.of(owner);
             if (handler == null) attach(current);
@@ -76,9 +90,15 @@ public final class PacketDelayClient implements ClientModInitializer {
             channel.eventLoop().execute(() -> target.configure(next, initial));
             controls = next;
         }
+        if (handler != null && PendingView.allowed(client) && controls.network().incomingDelayMs() > 0) {
+            var target = handler;
+            PendingView.set(target.pendingSnapshot());
+            channel.eventLoop().execute(target::publishPending);
+        } else PendingView.set(java.util.List.of());
         if (SETTINGS.showClone && controls.delaying()) {
             Position sent = handler.position();
             Ghost.update(client, sent == null ? start : sent);
+            Ghost.swingAt(handler.swingAt());
         } else {
             Ghost.clear();
         }
@@ -120,6 +140,7 @@ public final class PacketDelayClient implements ClientModInitializer {
 
     private void detach() {
         Ghost.clear();
+        PendingView.set(java.util.List.of());
         controls = Controls.OFF;
         start = null;
         if (handler == null) return;
