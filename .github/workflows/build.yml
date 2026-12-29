@@ -16,6 +16,9 @@ jobs:
         with:
           java-version: '25'
           distribution: temurin
+      - name: Test release tooling
+        if: runner.os == 'Linux'
+        run: python3 -m unittest discover -s .github/release -p 'test_*.py'
       - run: ./gradlew build
       - uses: actions/upload-artifact@v4
         if: runner.os == 'Linux'

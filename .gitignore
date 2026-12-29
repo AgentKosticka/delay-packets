@@ -42,3 +42,6 @@ replay_*.log
 # Fabric Loader test output
 /logs/
 /.fabric/
+
+# Local release script tests
+__pycache__/

@@ -1,0 +1,134 @@
+name: Publish GitHub release to Modrinth
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing stable GitHub release tag (vX.Y.Z+MinecraftVersion)
+        type: string
+        required: true
+
+permissions: {}
+concurrency:
+  group: modrinth-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: >-
+      github.repository == 'AgentKosticka/delay-packets' &&
+      ((github.event_name == 'release' && !github.event.release.prerelease) ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    outputs:
+      source: ${{ steps.select.outputs.source }}
+      tools: ${{ steps.select.outputs.tools }}
+      filename: ${{ steps.select.outputs.filename }}
+      legacy: ${{ steps.select.outputs.legacy }}
+      sha256: ${{ steps.select.outputs.sha256 }}
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      # Trusted tools come from master, code to build from the exact published tag.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/heads/master
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 -m unittest discover -s .github/release -p 'test_*.py'
+      - id: select
+        name: Verify release, tag ancestry, and exact GitHub JAR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/release/stage.py select "$TAG" "$RUNNER_TEMP/verified"
+      - name: Check out tagged source without credentials
+        env:
+          SOURCE: ${{ steps.select.outputs.source }}
+        run: git worktree add --detach "$RUNNER_TEMP/tagged-source" "$SOURCE"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: ${{ steps.select.outputs.build_java }}
+      - name: Build, run the packet tests, and compare the release payload
+        env:
+          GAME: ${{ steps.select.outputs.game }}
+          FILE: ${{ steps.select.outputs.filename }}
+        run: |
+          cd "$RUNNER_TEMP/tagged-source"
+          ./gradlew --no-daemon build "-Pminecraft_version=$GAME"
+          python3 "$GITHUB_WORKSPACE/.github/release/stage.py" compare \
+            "$RUNNER_TEMP/verified/$FILE" "build/libs/$FILE"
+          probe_task=jar
+          if [[ "$GAME" == 1.* ]]; then probe_task=remapJar; fi
+          ./gradlew --no-daemon "$probe_task" -PclientTest "-Pminecraft_version=$GAME"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        if: steps.select.outputs.build_java != steps.select.outputs.java
+        with:
+          distribution: temurin
+          java-version: ${{ steps.select.outputs.java }}
+      - name: Install software graphics for the packaged-client test
+        run: |
+          sudo apt-get -qq update
+          sudo apt-get install -y --no-install-recommends xvfb xauth libgl1-mesa-dri libglx-mesa0 mesa-vulkan-drivers libopenal1 libxi6 libxrandr2 libxcursor1 libxinerama1 libxxf86vm1
+      - name: Run exact release JAR in a disposable local Minecraft world
+        env:
+          GAME: ${{ steps.select.outputs.game }}
+          LOADER: ${{ steps.select.outputs.loader }}
+          FILE: ${{ steps.select.outputs.filename }}
+        run: |
+          xvfb-run -a python3 .github/release/smoke.py --minecraft "$GAME" --loader "$LOADER" \
+            --jar "$RUNNER_TEMP/verified/$FILE" \
+            --probe "$RUNNER_TEMP/tagged-source/build/libs/${FILE%.jar}-probe.jar" \
+            --versions "$RUNNER_TEMP/tagged-source/versions.csv"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: verified-release-${{ github.run_id }}
+          path: ${{ runner.temp }}/verified/*.jar
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write # only to append the verified Modrinth version link
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      FILE: ${{ needs.verify.outputs.filename }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.verify.outputs.tools }}
+          sparse-checkout: .github/release
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: verified-release-${{ github.run_id }}
+          path: ${{ runner.temp }}/verified
+      - name: Confirm the tested bytes and unchanged source tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA256: ${{ needs.verify.outputs.sha256 }}
+          SOURCE: ${{ needs.verify.outputs.source }}
+        run: |
+          printf '%s  %s\n' "$SHA256" "$RUNNER_TEMP/verified/$FILE" | sha256sum --check --strict
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$SOURCE"
+      - name: Verify and link an existing historical release (no upload)
+        if: needs.verify.outputs.legacy == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/release/publish.py --existing-only --tag "$TAG" --jar "$RUNNER_TEMP/verified/$FILE"
+      - name: Publish or reconcile the exact release and verify its backlink
+        if: needs.verify.outputs.legacy != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+        run: python3 .github/release/publish.py --tag "$TAG" --jar "$RUNNER_TEMP/verified/$FILE"

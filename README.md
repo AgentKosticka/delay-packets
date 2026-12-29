@@ -1,14 +1,20 @@
 # Delay Packets
 
-A client-side Fabric mod by Agent Kosticka for testing server plugins and mods under delayed delivery or dropped world updates. Use it in singleplayer, on your own test server, or with the server owner's permission.
+[![Modrinth downloads](https://img.shields.io/modrinth/dt/u9EUQkUM?style=for-the-badge&logo=modrinth&logoColor=white&label=Modrinth%20downloads&color=00af5c)](https://modrinth.com/mod/delay-packets)
+[![Fabric client mod](https://img.shields.io/badge/Fabric-client%20mod-dbd1bd?style=for-the-badge)](https://fabricmc.net/use/installer/)
+[![GitHub releases](https://img.shields.io/badge/GitHub-releases-181717?style=for-the-badge&logo=github&logoColor=white)](https://github.com/AgentKosticka/delay-packets/releases)
+
+Delay Packets is a client-side Fabric mod for simulating high or inconsistent ping and packet loss. It delays incoming and outgoing gameplay packets and can discard selected world updates, making it useful for debugging server plugins and mods under poor network conditions.
+
+## Installation
 
 **[Choose your Minecraft version and download Delay Packets 1.2.0](VERIFICATION.md)**
 
-The table covers every stable Minecraft release from 1.19.4 through 26.4.1. Each row links to one build on [Modrinth](https://modrinth.com/mod/delay-packets/versions) and [GitHub](https://github.com/AgentKosticka/delay-packets/releases). GitHub release notes link to the JAR stored at a fixed commit.
+The release table covers every stable Minecraft release from 1.19.4 through 26.4.1. Each row links to one build on [Modrinth](https://modrinth.com/mod/delay-packets/versions) and [GitHub](https://github.com/AgentKosticka/delay-packets/releases), along with its checksums and test results.
 
-1. Install Fabric Loader 0.20.1 or later and the Fabric API for your Minecraft version.
+1. Install Fabric Loader 0.20.1 or later and the [Fabric API](https://modrinth.com/mod/fabric-api) for your Minecraft version.
 2. Place the matching Delay Packets JAR in the client’s `mods` folder. Remove older copies first.
-3. To edit settings in-game, also install Mod Menu and Cloth Config.
+3. To edit settings in-game, also install [Mod Menu](https://modrinth.com/mod/modmenu) and [Cloth Config](https://modrinth.com/mod/cloth-config).
 
 ## Controls
 
@@ -32,6 +38,12 @@ Settings load at startup from `config/dp-data.json`. The existing `showClone` an
 - A manual hold automatically releases after 15 seconds. Each queue holds up to 512 packets. If another packet would overflow either queue, the mod releases both queues and turns the controls off. Server timeouts or disconnects may still occur.
 - Loss filters apply when packets arrive, including updates inside bundles. Discarded packets cannot be recovered by disabling a filter. Rejoin to resynchronize the world.
 
+## Intended use and authorship
+
+Use this mod in singleplayer, on your own test server, or on servers where you have explicit permission to test. Delays and lost updates can cause bugs, disconnects or unexpected server behavior. Using the mod without permission may result in a ban; the author takes no responsibility for bans. It is intended for educational and authorized debugging purposes, not malicious use.
+
+**Author:** Agent Kosticka. As stated on [Modrinth](https://modrinth.com/mod/delay-packets), you may adapt and modify the mod provided you credit the original author.
+
 ## Building and testing
 
 Use JDK 25 for Gradle. Run `./gradlew build` for the default target or `./gradlew build -Pminecraft_version=1.19.4` to select an exact row from [versions.csv](versions.csv). The release JAR is in `build/libs`. Minecraft itself runs on the Java version in that row. The build chooses the compatible sources from `src/compat` and remaps only versions before 26.1.
@@ -50,3 +62,11 @@ The [release table](VERIFICATION.md) lists the packet counts for each build. Tes
 ```
 
 For a development run in a graphical session, use `./gradlew -PclientTest runClient`. Test worlds are created under `build/test-client`. Keep the `-probe.jar` file out of normal installations.
+
+### Publishing a release
+
+1. Merge the tested port into `master`. Tag that commit as `v<mod version>+<Minecraft version>`.
+2. Draft a stable GitHub Release for that tag. Attach the **production** `delay-packets-<mod version>+<Minecraft version>.jar` from the build, not the probe or sources. Then publish the draft.
+3. [Publish GitHub release to Modrinth](https://github.com/AgentKosticka/delay-packets/actions/workflows/publish-modrinth.yml) rebuilds the tag, runs the packet tests, compares the JAR contents and launches the **attached file** in a disposable local world. It uploads those same bytes to Modrinth and adds the verified version link to the GitHub release notes.
+
+To retry, run the workflow from `master` with the same tag. An identical Modrinth version is reused; a hash or compatibility mismatch stops the workflow instead of replacing it. The original 1.2.0 releases without attached assets can only be verified and linked, not uploaded. If another workflow creates the GitHub Release using its built-in `GITHUB_TOKEN`, explicitly dispatch the publication workflow: GitHub normally suppresses chained release events from that token.
