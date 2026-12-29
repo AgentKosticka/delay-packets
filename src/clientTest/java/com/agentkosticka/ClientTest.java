@@ -9,6 +9,9 @@ import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 import java.util.Arrays;
 import java.util.List;
@@ -67,6 +70,7 @@ public final class ClientTest implements ClientModInitializer {
             case 25 -> {
                 check(ghost() == null, "unexpected ghost before activation");
                 origin = player.getZ();
+                player.setItemSlot(EquipmentSlot.HEAD, new ItemStack(Items.DIAMOND_HELMET));
                 player.setYRot(-720);
                 player.setXRot(10);
                 key(client, "hold.outgoing").setDown(true);
@@ -76,6 +80,10 @@ public final class ClientTest implements ClientModInitializer {
             case 29 -> {
                 Entity model = ghost();
                 check(model != null && model.getZ() == origin, "missing or displaced ghost");
+                var helmet = ((RemotePlayer) model).getItemBySlot(EquipmentSlot.HEAD);
+                check(helmet.getItem() == Items.DIAMOND_HELMET, "missing ghost equipment");
+                check(helmet != player.getItemBySlot(EquipmentSlot.HEAD), "shared ghost equipment");
+                player.setItemSlot(EquipmentSlot.HEAD, ItemStack.EMPTY);
                 check(model.getId() != 0 && model.getId() != player.getId(), "invalid ghost ID");
                 check(client.level.getEntity(model.getId()) == null, "ghost registered in level");
                 check(client.level.getPlayerByUUID(id) == player, "local UUID replaced");
@@ -89,6 +97,8 @@ public final class ClientTest implements ClientModInitializer {
                 check(player.experienceLevel != 17, "incoming was not held");
                 check(Math.abs(serverZ - origin) < 0.01, "outgoing was not held: " + serverZ);
                 check(ghost() != null && ghost().getZ() == origin, "held ghost moved");
+                check(((RemotePlayer) ghost()).getItemBySlot(EquipmentSlot.HEAD).getItem() == Items.DIAMOND_HELMET,
+                        "ghost equipment changed after the hold");
                 check(drawn == ghost(), "ghost never rendered");
                 check(client.crosshairPickEntity != ghost(), "targetable ghost");
                 key(client, "hold.incoming").setDown(false);
@@ -122,7 +132,7 @@ public final class ClientTest implements ClientModInitializer {
                 key(client, "hold.outgoing").setDown(false);
             }
             case 112 -> {
-                System.out.println("DELAY CLIENT PASS: inbound, outbound, timed, render, hitboxes, hidden, release");
+                System.out.println("DELAY CLIENT PASS: inbound, outbound, timed, render, equipment, hitboxes, hidden, release");
                 client.stop();
             }
         }

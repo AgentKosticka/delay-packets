@@ -8,6 +8,10 @@ final class ExtraPackets {
         return false;
     }
 
+    static boolean block(Packet<?> packet) {
+        return false;
+    }
+
     static boolean entity(Packet<?> packet) {
         return packet instanceof ClientboundAddExperienceOrbPacket;
     }

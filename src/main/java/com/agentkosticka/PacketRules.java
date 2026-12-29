@@ -11,6 +11,7 @@ final class PacketRules {
 
     static boolean block(Packet<?> packet) {
         return packet instanceof ClientboundBlockUpdatePacket
+                || ExtraPackets.block(packet)
                 || packet instanceof ClientboundBlockEntityDataPacket
                 || packet instanceof ClientboundBlockEventPacket
                 || packet instanceof ClientboundBlockDestructionPacket

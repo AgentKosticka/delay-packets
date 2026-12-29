@@ -4,7 +4,7 @@ import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.network.protocol.game.ClientboundSetTimePacket;
 import net.minecraft.network.protocol.game.ClientboundStartConfigurationPacket;
 import net.minecraft.network.protocol.game.ServerboundConfigurationAcknowledgedPacket;
-import net.minecraft.network.protocol.game.ServerboundSwingPacket;
+import net.minecraft.network.protocol.game.ServerboundPlayerActionPacket;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.objenesis.ObjenesisStd;
@@ -24,7 +24,7 @@ class ConfigurationTest {
         EmbeddedChannel channel = new EmbeddedChannel(handler);
         handler.configure(new Controls(true, true, true, true, false), new Position(1, 2, 3, 0, 0));
         var incoming = factory.newInstance(ClientboundSetTimePacket.class);
-        var outgoing = factory.newInstance(ServerboundSwingPacket.class);
+        var outgoing = factory.newInstance(ServerboundPlayerActionPacket.class);
         var start = factory.newInstance(ClientboundStartConfigurationPacket.class);
         var ack = factory.newInstance(ServerboundConfigurationAcknowledgedPacket.class);
         assertFalse(channel.writeInbound(incoming));

@@ -137,7 +137,7 @@ class PacketTest {
         Session s = new Session(HOLD);
         var a = new ClientboundSetBorderLerpSizePacket(new net.minecraft.world.level.border.WorldBorder());
         var b = FACTORY.newInstance(ClientboundSetTimePacket.class);
-        var c = FACTORY.newInstance(ServerboundSwingPacket.class);
+        var c = FACTORY.newInstance(ServerboundPlayerActionPacket.class);
         var d = FACTORY.newInstance(ServerboundChatPacket.class);
         assertFalse(s.channel.writeInbound(a, b));
         assertFalse(s.channel.writeOutbound(c, d));
@@ -200,7 +200,7 @@ class PacketTest {
         assertTrue(unattached.resetRequested());
 
         Session s = new Session(HOLD);
-        var packet = FACTORY.newInstance(ServerboundSwingPacket.class);
+        var packet = FACTORY.newInstance(ServerboundPlayerActionPacket.class);
         var promise = s.channel.writeAndFlush(packet);
         assertTrue(promise.cancel(false));
         s.finish();
@@ -210,7 +210,7 @@ class PacketTest {
     void closeAndListenerChangeNeverReplay() {
         for (boolean close : List.of(true, false)) {
             Session s = new Session(TIMED);
-            var pending = s.channel.writeAndFlush(FACTORY.newInstance(ServerboundSwingPacket.class));
+            var pending = s.channel.writeAndFlush(FACTORY.newInstance(ServerboundPlayerActionPacket.class));
             if (close) s.channel.close();
             else s.current = false;
             s.advance(DelayHandler.DELAY);
@@ -226,7 +226,7 @@ class PacketTest {
         var disconnect = TestPackets.disconnect(FACTORY);
         var respawn = FACTORY.newInstance(ClientboundRespawnPacket.class);
         var update = FACTORY.newInstance(ClientboundSetTimePacket.class);
-        var swing = FACTORY.newInstance(ServerboundSwingPacket.class);
+        var swing = FACTORY.newInstance(ServerboundPlayerActionPacket.class);
         for (boolean closing : List.of(true, false)) {
             Session s = new Session(HOLD);
             var pending = s.channel.writeAndFlush(swing);
@@ -246,7 +246,7 @@ class PacketTest {
     @Test
     void outgoingQueueFlushesWhenTimedKeyReleasedEarly() {
         Session s = new Session(TIMED);
-        var packet = FACTORY.newInstance(ServerboundSwingPacket.class);
+        var packet = FACTORY.newInstance(ServerboundPlayerActionPacket.class);
         var pending = s.channel.writeAndFlush(packet);
         s.handler.configure(Controls.OFF, null);
         assertTrue(pending.isSuccess());
