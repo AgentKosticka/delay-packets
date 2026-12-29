@@ -20,6 +20,9 @@ abstract class GhostFinalState {
     private void ghost(Entity entity, float partial, CallbackInfoReturnable<EntityRenderState> cir) {
         if (!Ghost.isGhost(entity)) return;
         EntityRenderState state = cir.getReturnValue();
+        // Historical avatar extraction must never override the interpolated spatial position.
+        var position = Ghost.renderPosition(partial);
+        state.x = position.x; state.y = position.y; state.z = position.z;
         if (Ghost.frame() instanceof PlayerRenderSnapshot frame && frame.valid())
             state = frame.render(state);
         GhostRenderState.mark(state, GhostAppearance.playerAlpha());

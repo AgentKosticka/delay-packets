@@ -83,6 +83,7 @@ public final class ClientTest implements ClientModInitializer {
     }
 
     public static void submittedGhost(EntityRenderState state) {
+        SpawnSequenceRegression.submitted(state);
         if (GhostRenderState.isGhost(state) && state.entityType == EntityTypes.PIG) renderedPigX = state.x;
         if (GhostRenderState.isGhost(state) && state instanceof AvatarRenderState avatar) submittedPlayer = avatar;
     }
@@ -93,6 +94,18 @@ public final class ClientTest implements ClientModInitializer {
     }
 
     public void onInitializeClient() {
+        if (Boolean.getBoolean("delayPackets.outgoingInterpolationRegression")) {
+            new OutgoingInterpolationRegression().onInitializeClient(); return;
+        }
+        if (Boolean.getBoolean("delayPackets.frustumRegression")) {
+            new FrustumRegression().onInitializeClient(); return;
+        }
+        if (Boolean.getBoolean("delayPackets.spawnRegression")) {
+            new SpawnSequenceRegression().onInitializeClient(); return;
+        }
+        if (Boolean.getBoolean("delayPackets.deathRegression")) {
+            new DeathSequenceRegression().onInitializeClient(); return;
+        }
         if (Boolean.getBoolean("delayPackets.relativeRegression")) {
             new RelativeSequenceRegression().onInitializeClient(); return;
         }

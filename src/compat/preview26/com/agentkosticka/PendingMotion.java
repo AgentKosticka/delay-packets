@@ -21,16 +21,19 @@ public final class PendingMotion {
 
     /** The packet token distinguishes new observations from the same queued packet next frame. */
     public record Target(Aim aim, PositionPath path, Packet<?> movement, Packet<?> teleport, Aim snap,
-                         ClientboundSwingAnimationPacket swing, Packet<?> hurt) {
-        public Target(Aim initial) { this(initial, null, null, null, null, null, null); }
+                         ClientboundSwingAnimationPacket swing, Packet<?> hurt, Packet<?> death) {
+        public Target(Aim initial) { this(initial, null, null, null, null, null, null, null); }
         public Target move(Aim next, PositionPath route, Packet<?> packet, boolean instant) {
-            return new Target(next, route, packet, instant ? packet : teleport, instant ? next : snap, swing, hurt);
+            return new Target(next, route, packet, instant ? packet : teleport, instant ? next : snap, swing, hurt, death);
         }
-        public Target rotate(Aim next) { return new Target(next, path, movement, teleport, snap, swing, hurt); }
+        public Target rotate(Aim next) { return new Target(next, path, movement, teleport, snap, swing, hurt, death); }
         public Target swing(ClientboundSwingAnimationPacket packet) {
-            return new Target(aim, path, movement, teleport, snap, packet, hurt);
+            return new Target(aim, path, movement, teleport, snap, packet, hurt, death);
         }
-        public Target hurt(Packet<?> packet) { return new Target(aim, path, movement, teleport, snap, swing, packet); }
+        public Target hurt(Packet<?> packet) { return new Target(aim, path, movement, teleport, snap, swing, packet, death); }
+        // Health and the death event can both arrive for one death. Preserve its first token.
+        public Target die(Packet<?> packet) { return death == null ? new Target(aim, path, movement, teleport, snap, swing, hurt, packet) : this; }
+        public Target revive() { return death == null ? this : new Target(aim, path, movement, teleport, snap, swing, hurt, null); }
     }
 
     private record Step(Vec3 end, float ticks) {}
@@ -39,9 +42,10 @@ public final class PendingMotion {
     private Aim rotationFrom, rotationTo;
     private List<Step> path = List.of();
     private float elapsed, duration, rotationElapsed, phase, speed, age;
-    private Packet<?> movement, teleport, hurt;
+    private Packet<?> movement, teleport, hurt, death;
     private ClientboundSwingAnimationPacket swing;
     private float swingAge = Float.POSITIVE_INFINITY, hurtAge = Float.POSITIVE_INFINITY;
+    private float deathTime;
 
     public PendingMotion(Aim initial, int interval, float phase, float speed, float age) {
         this.current = this.from = this.to = this.rotationFrom = this.rotationTo = initial;
@@ -75,6 +79,11 @@ public final class PendingMotion {
         swing = target.swing();
         if (target.hurt() != null && target.hurt() != hurt) hurtAge = 0;
         hurt = target.hurt();
+        // Queue snapshots may lose their first death packet during partial replay.
+        // As long as they still describe a death, do not restart the visual clock.
+        if (target.death() == null) deathTime = 0;
+        else if (death == null) deathTime = 1; // vanilla's rotation starts from deathTime = 1
+        death = target.death();
     }
 
     private List<Step> route(PositionPath route, Vec3 end) {
@@ -110,6 +119,7 @@ public final class PendingMotion {
         phase += speed * ticks;
         age += ticks;
         swingAge += ticks; hurtAge += ticks;
+        if (death != null) deathTime = Math.min(LivingEntity.DEATH_DURATION, deathTime + ticks);
     }
 
     private Vec3 samplePath(float time) {
@@ -126,6 +136,7 @@ public final class PendingMotion {
     public float phase() { return phase; }
     public float speed() { return speed; }
     public float age() { return age; }
+    public float deathTime() { return deathTime; }
     public boolean hurt() { return hurt != null && hurtAge < 10; }
     public LivingEntity.SwingDescription swing() {
         if (swing == null || swingAge >= Math.max(1, swing.animation().duration())) return null;

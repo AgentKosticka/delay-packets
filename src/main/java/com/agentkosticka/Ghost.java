@@ -7,6 +7,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
 
@@ -16,6 +17,8 @@ public final class Ghost {
     private static ClientLevel level;
     private static LocalPlayer owner;
     private static GhostFrame frame;
+    // These are visual tick endpoints, independent of the frozen historical avatar frame.
+    private static Vec3 renderFrom, renderTo, lastDestination;
 
     private Ghost() {}
 
@@ -38,6 +41,7 @@ public final class Ghost {
                 model.setShiftKeyDown(player.isShiftKeyDown());
             }
             model.setPos(position.x(), position.y(), position.z());
+            renderFrom = renderTo = lastDestination = model.position();
             model.setYRot(position.yaw()); model.setXRot(position.pitch());
             model.setOldPosAndRot();
             if (historical == null) for (EquipmentSlot slot : EquipmentSlot.values()) {
@@ -47,17 +51,28 @@ public final class Ghost {
         model.setOldPosAndRot();
         model.yBodyRotO = model.yBodyRot;
         model.yHeadRotO = model.yHeadRot;
-        var before = model.position();
-        var next = before.lerp(new net.minecraft.world.phys.Vec3(position.x(), position.y(), position.z()), 0.5);
-        if (next.distanceToSqr(new net.minecraft.world.phys.Vec3(position.x(), position.y(), position.z())) < 0.0001)
-            next = new net.minecraft.world.phys.Vec3(position.x(), position.y(), position.z());
+        Vec3 before = renderTo;
+        Vec3 destination = new Vec3(position.x(), position.y(), position.z());
+        // A world-scale jump between released positions is a relocation, not a
+        // walking path. Avoid drawing a fictitious trip across chunks. Smaller
+        // changes always interpolate, regardless of the delay configuration.
+        boolean relocated = lastDestination.distanceToSqr(destination) > 64 * 64;
+        Vec3 next = relocated ? destination : before.lerp(destination, 0.5);
+        if (next.distanceToSqr(destination) < 0.0001) next = destination;
+        renderFrom = relocated ? destination : before;
+        renderTo = next;
+        lastDestination = destination;
         model.setPos(next);
+        if (relocated) model.setOldPosAndRot();
+        // Vanilla resets xOld/yOld/zOld on every extraction of an entity whose
+        // tickCount is zero. This model is never world-ticked, so advance only
+        // its render clock. A captured pose still supplies its own frozen age.
+        model.tickCount = Math.max(1, model.tickCount + 1);
         model.setYRot(net.minecraft.util.Mth.rotLerp(0.5f, model.getYRot(), position.yaw()));
         model.setXRot(net.minecraft.util.Mth.lerp(0.5f, model.getXRot(), position.pitch()));
         if (historical == null) {
             model.yBodyRot = model.yHeadRot = model.getYRot();
             GhostModel.animate(model, (float) Math.min(1, before.distanceTo(next) * 4));
-            model.tickCount++;
         } else if (frame != historical && historical.valid()) {
             historical.apply(model);
         }
@@ -70,9 +85,13 @@ public final class Ghost {
         owner = null;
         frame = null;
         level = null;
+        renderFrom = renderTo = lastDestination = null;
     }
 
     public static GhostFrame frame() { return frame; }
+    public static Vec3 renderPosition(float partial) {
+        return renderFrom.lerp(renderTo, Math.max(0f, Math.min(1f, partial)));
+    }
     public static boolean isGhost(Entity entity) { return entity == model; }
 
     public static Iterable<Entity> render(Iterable<Entity> original) {

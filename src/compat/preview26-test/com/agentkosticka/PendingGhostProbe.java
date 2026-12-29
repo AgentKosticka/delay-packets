@@ -64,12 +64,27 @@ public final class PendingGhostProbe {
                 "received swing not animated");
         motion.advance(20); motion.observe(target.swing(swing));
         require(motion.swing()==null, "same queued swing replayed every frame");
+        var zeroHealth = new net.minecraft.network.protocol.game.ClientboundSetExperiencePacket(0,0,3);
+        var deathEvent = new net.minecraft.network.protocol.game.ClientboundSetExperiencePacket(0,0,4);
+        var dying = target.die(zeroHealth);
+        motion.observe(dying); motion.advance(4);
+        require(motion.deathTime()==5, "death animation did not advance");
+        motion.observe(dying.die(deathEvent)); motion.advance(2);
+        require(motion.deathTime()==7, "duplicate death event restarted animation");
+        motion.observe(target.die(deathEvent)); motion.advance(2);
+        require(motion.deathTime()==9, "released death prefix restarted animation");
+        motion.advance(20);
+        require(motion.deathTime()==net.minecraft.world.entity.LivingEntity.DEATH_DURATION, "death animation did not settle");
+        motion.observe(target);
+        require(motion.deathTime()==0, "delivered/revived death token survived");
+        System.out.println("DEATH TIMELINE PASS: initial, progress, duplicate event, partial release, final pose, clear");
         System.out.println("SERVER GHOST MOTION PASS: interpolation, stepped path, walk, yaw, teleport, swing");
     }
 
     private static void require(boolean ok, String message) { if (!ok) throw new AssertionError(message); }
 
     public static synchronized void submitted(EntityRenderState state) {
+        DeathSequenceRegression.submitted(state);
         if (!GhostRenderState.isGhost(state) || state.entityType != EntityTypes.PIG
                 || !(state instanceof LivingEntityRenderState living)) return;
         pigs.addLast(new PigSample(state.x, living.walkAnimationPos, living.walkAnimationSpeed));
