@@ -82,11 +82,11 @@ final class DelayHandler extends ChannelDuplexHandler {
             ctx.fireChannelRead(message);
             return;
         }
-        if (PacketRules.disconnect(packet)) {
+        if (Protocol.disconnect(packet)) {
             closeQueues();
-        } else if (PacketRules.boundary(packet)) {
+        } else if (Protocol.boundary(packet)) {
             releaseAndReset();
-        } else if (!PacketRules.immediate(packet)) {
+        } else if (!Protocol.immediate(packet)) {
             Packet<?> filtered = PacketRules.filter(packet, controls);
             if (filtered == null) {
                 ReferenceCountUtil.release(packet);
@@ -107,9 +107,9 @@ final class DelayHandler extends ChannelDuplexHandler {
     @Override
     public void write(ChannelHandlerContext ctx, Object message, ChannelPromise promise) {
         if (message instanceof Packet<?> packet && active()) {
-            if (PacketRules.boundary(packet)) {
+            if (Protocol.boundary(packet)) {
                 releaseAndReset();
-            } else if (controls.delaying() && !PacketRules.immediate(packet)) {
+            } else if (controls.delaying() && !Protocol.immediate(packet)) {
                 if (outgoing.size() < CAPACITY) {
                     outgoing.addLast(new Write(packet, promise, clock.getAsLong() + DELAY));
                     if (!controls.holdOut() && timer == null) schedule();

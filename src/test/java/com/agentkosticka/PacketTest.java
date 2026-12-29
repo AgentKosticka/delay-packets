@@ -2,8 +2,6 @@ package com.agentkosticka;
 
 import io.netty.channel.embedded.EmbeddedChannel;
 import net.minecraft.SharedConstants;
-import io.netty.buffer.Unpooled;
-import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.*;
 import net.minecraft.server.Bootstrap;
@@ -65,10 +63,7 @@ class PacketTest {
                 String name = file.substring(0, file.length() - 6).replace('/', '.');
                 Class<?> type = Class.forName(name, false, Packet.class.getClassLoader());
                 if (!Packet.class.isAssignableFrom(type) || Modifier.isAbstract(type.getModifiers())) continue;
-                Packet<?> packet = type == ServerboundCustomPayloadPacket.class
-                        ? new ServerboundCustomPayloadPacket(ServerboundCustomPayloadPacket.BRAND,
-                            new FriendlyByteBuf(Unpooled.buffer()).writeUtf("test"))
-                        : (Packet<?>) FACTORY.newInstance(type);
+                Packet<?> packet = TestPackets.create(type, FACTORY);
                 boolean inbound = type.getSimpleName().startsWith("Clientbound");
                 boolean outbound = type.getSimpleName().startsWith("Serverbound");
                 // Nested movement classes and neutral protocol packets use their enclosing type.
@@ -78,7 +73,8 @@ class PacketTest {
                 }
                 boolean gameplay = name.contains(".game.") || name.contains(".common.") || name.contains(".ping.");
                 boolean bypass = !gameplay || name.endsWith("KeepAlivePacket") || name.endsWith("DisconnectPacket")
-                        || name.endsWith("ClientboundLoginPacket") || name.endsWith("ClientboundRespawnPacket");
+                        || name.endsWith("ClientboundLoginPacket") || name.endsWith("ClientboundRespawnPacket")
+                        || name.endsWith("StartConfigurationPacket") || name.endsWith("ConfigurationAcknowledgedPacket");
                 if (inbound) {
                     Session s = new Session(HOLD);
                     s.current = gameplay;
@@ -212,7 +208,7 @@ class PacketTest {
 
     @Test
     void disconnectDropsTrafficWhileRespawnDrainsBeforeChangingWorld() {
-        var disconnect = FACTORY.newInstance(ClientboundDisconnectPacket.class);
+        var disconnect = TestPackets.disconnect(FACTORY);
         var respawn = FACTORY.newInstance(ClientboundRespawnPacket.class);
         var update = FACTORY.newInstance(ClientboundSetTimePacket.class);
         var swing = FACTORY.newInstance(ServerboundSwingPacket.class);

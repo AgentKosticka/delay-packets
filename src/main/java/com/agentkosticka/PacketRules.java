@@ -3,24 +3,11 @@ package com.agentkosticka;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.game.*;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.stream.StreamSupport;
 
 /** Only exceptions and optional loss filters need names. New gameplay packets queue by default. */
 final class PacketRules {
     private PacketRules() {}
-
-    static boolean immediate(Packet<?> packet) {
-        return packet instanceof ClientboundKeepAlivePacket || packet instanceof ServerboundKeepAlivePacket;
-    }
-
-    static boolean boundary(Packet<?> packet) {
-        return packet instanceof ClientboundLoginPacket || packet instanceof ClientboundRespawnPacket;
-    }
-
-    static boolean disconnect(Packet<?> packet) {
-        return packet instanceof ClientboundDisconnectPacket;
-    }
 
     static boolean block(Packet<?> packet) {
         return packet instanceof ClientboundBlockUpdatePacket
@@ -39,8 +26,7 @@ final class PacketRules {
 
     static boolean entity(Packet<?> packet) {
         return packet instanceof ClientboundAddEntityPacket
-                || packet instanceof ClientboundAddPlayerPacket
-                || packet instanceof ClientboundAddExperienceOrbPacket
+                || Protocol.extraEntity(packet)
                 || packet instanceof ClientboundRemoveEntitiesPacket
                 || packet instanceof ClientboundSetEntityMotionPacket
                 || packet instanceof ClientboundSetEntityDataPacket
@@ -64,10 +50,8 @@ final class PacketRules {
     static Packet<?> filter(Packet<?> packet, Controls controls) {
         if (!controls.blocks() && !controls.entities()) return packet;
         if (packet instanceof ClientboundBundlePacket bundle) {
-            List<Packet<ClientGamePacketListener>> kept = new ArrayList<>();
-            for (var child : bundle.subPackets()) {
-                if (!discard(child, controls)) kept.add(child);
-            }
+            var kept = StreamSupport.stream(bundle.subPackets().spliterator(), false)
+                    .filter(child -> !discard(child, controls)).toList();
             return kept.isEmpty() ? null : new ClientboundBundlePacket(kept);
         }
         return discard(packet, controls) ? null : packet;

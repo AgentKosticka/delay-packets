@@ -9,6 +9,13 @@ def targets = file('versions.csv').readLines().drop(1).collectEntries {
 def target = targets[minecraft_version]
 if (target == null) throw new GradleException("Unknown Minecraft version: ${minecraft_version}")
 
+// Keep each incompatible API in a small source directory. Use release order from the table.
+def versions = targets.keySet().toList()
+def since = { String version -> versions.indexOf(minecraft_version) >= versions.indexOf(version) }
+def protocol = since('1.20.2') ? 'configuration' : 'legacy'
+sourceSets.main.java.srcDir "src/compat/protocol/${protocol}"
+sourceSets.test.java.srcDir "src/compat/testPackets/${protocol}"
+
 group = 'com.agentkosticka'
 version = "${mod_version}+${minecraft_version}"
 
