@@ -31,10 +31,12 @@ def legacy_provenance(name, table, checksums, body):
     # the original immutable GitHub JAR, not an arbitrary URL in the notes.
     raw = re.escape(f"https://raw.githubusercontent.com/{REPO}/")
     link = raw + r"([a-f0-9]{40})/" + re.escape(quote(name)) + r"(?=$|[\s)\]>])"
-    pins = set(re.findall(link, table))
+    # Immutable Git provenance is kept in an internal pin list, not advertised
+    # as a download path in the public verification table.
+    pins = set(re.findall(r"^([a-f0-9]{40})  " + re.escape(name) + r"$", table, re.MULTILINE))
     body_pins = set(re.findall(link, body))
     require(len(pins) == 1 and (not body_pins or body_pins == pins),
-            "No unique matching immutable JAR in the trusted release table")
+            "No unique matching immutable JAR in the trusted legacy pins")
     hashes = re.findall(r"^([a-f0-9]{64})  " + re.escape(name) + r"$", checksums, re.MULTILINE)
     require(len(hashes) == 1, "No unique trusted checksum for the historical JAR")
     return pins.pop(), hashes[0]
@@ -79,7 +81,7 @@ def select(tag, dest):
         # The original 1.2.0 notes link to immutable Git blobs in the legacy-download-archive tag.
         # This path can only repair an EXISTING Modrinth version; never create one.
         require(version.split("+")[0] == "1.2.0", "Attach the exact production JAR before publishing")
-        pin, checksum = legacy_provenance(name, git("show", "HEAD:VERIFICATION.md").decode(),
+        pin, checksum = legacy_provenance(name, git("show", "HEAD:.github/release/legacy-pins.txt").decode(),
                                           git("show", "HEAD:SHA256SUMS").decode(), release.get("body") or "")
         subprocess.run(["git", "merge-base", "--is-ancestor", pin, "refs/tags/legacy-download-archive"],
                        check=True)

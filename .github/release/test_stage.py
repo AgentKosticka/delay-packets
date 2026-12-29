@@ -17,7 +17,7 @@ class ReleasePayloadTest(unittest.TestCase):
         name = "delay-packets-1.2.0+26.4.1.jar"
         pin, sha = "a" * 40, "b" * 64
         raw = f"https://raw.githubusercontent.com/AgentKosticka/delay-packets/{pin}/delay-packets-1.2.0%2B26.4.1.jar"
-        table, sums = f"[GitHub JAR]({raw})", f"{sha}  {name}\n"
+        table, sums = f"{pin}  {name}\n", f"{sha}  {name}\n"
         for body in (f"[Download {name}]({raw})", f"[Download {name}](https://modrinth.com/mod/delay-packets/version/u1H6kiG3)"):
             self.assertEqual(legacy_provenance(name, table, sums, body), (pin, sha))
         for t, h, body in [("", sums, ""), (table, "", ""), (table, sums, raw.replace(pin, "c" * 40))]:

@@ -336,9 +336,18 @@ def confirm_public_version(item, version_id):
     require(VERSION_ID.fullmatch(version_id), "Invalid version ID")
     public = request(MODRINTH, f"/version/{version_id}")
     require(verify_version(public, item) == version_id, "Modrinth public readback mismatch")
-    listing = find_version(item)
-    require(listing is not None and verify_version(listing, item) == version_id,
-            "Version is not publicly listed under Delay Packets")
+    # The public project listing can briefly retain a cached pre-publication
+    # response even after the exact version endpoint confirms the new release.
+    # Poll reads only; never retry the upload to work around cache propagation.
+    for attempt in range(10):
+        listing = find_version(item)
+        if listing is not None:
+            require(verify_version(listing, item) == version_id, "Modrinth public listing mismatch")
+            break
+        if attempt < 9:
+            time.sleep(10)
+    else:
+        raise Failure("Version is not publicly listed under Delay Packets")
     downloaded = request(CDN, f"/data/{PROJECT}/versions/{version_id}/{quote(item['name'])}", raw=True)
     require(downloaded == item["data"], "Public Modrinth CDN JAR differs from verified release artifact")
 
@@ -352,15 +361,29 @@ def modrinth_link(version_id):
 
 
 def clean_changelog(body, tag):
-    # Drop a generated Modrinth backlink from the changelog and leave the body
-    # otherwise intact. Add a link to the exact GitHub release once.
-    lines = [line for line in (body or "").splitlines()
-             if not re.fullmatch(r"\[(?:Download this version on Modrinth|Modrinth version)\]\(https://modrinth\.com/mod/delay-packets/version/[A-Za-z0-9]{8}\)", line.strip())]
-    text = "\n".join(lines).strip()
-    link = github_link(tag)
-    if link not in text:
-        text += f"\n\n[GitHub release]({link})"
-    return text.strip()
+    # Modrinth already offers the exact file: do not copy an alternate
+    # artifact download into its changelog. Preserve the source release notes.
+    text = body or ""
+    version, _ = parse_tag(tag)
+    anchor = download_anchor(text, f"delay-packets-{version}.jar", allow_unresolved=True)
+    if anchor:
+        match, _ = anchor
+        start = text.rfind("\n", 0, match.start()) + 1
+        end = text.find("\n", match.end())
+        end = len(text) if end < 0 else end + 1
+        line = text[start:end].strip()
+        if line in (match.group(0), "**" + match.group(0) + "**"):
+            text = text[:start] + text[end:]
+        else:
+            # Keep surrounding prose, but remove the outbound URL.
+            text = text[:match.start()] + label_text(match["label"]) + text[match.end():]
+    footer = re.compile(r"\[(?:Download this version on Modrinth|Modrinth version)\]\(https://modrinth\.com/mod/delay-packets/version/[A-Za-z0-9]{8}\)", re.IGNORECASE)
+    github_footer = f"[GitHub release]({github_link(tag)})"
+    lines = [line for line in text.splitlines() if not footer.fullmatch(line.strip())]
+    notes = "\n".join(lines).strip()
+    if github_link(tag) not in notes:
+        notes += "\n\n" + github_footer
+    return notes.strip()
 
 
 def multipart(item, release, tag):

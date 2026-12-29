@@ -8,9 +8,9 @@ Delay Packets is a client-side Fabric mod for testing plugins and mods under del
 
 ## Installation
 
-**[Download Delay Packets 1.3.0 for Minecraft 26.4.1](https://github.com/AgentKosticka/delay-packets/releases/tag/v1.3.0%2B26.4.1)**
+**[Download Delay Packets 1.3.0 for Minecraft 26.4.1](https://modrinth.com/mod/delay-packets/version/CaldOkWS)**
 
-For other Minecraft versions, use the [1.2.0 release table](VERIFICATION.md). It covers 1.19.4 through 26.4.1 and links to the matching releases, checksums and test results. All available versions are listed on [Modrinth](https://modrinth.com/mod/delay-packets/versions) and [GitHub](https://github.com/AgentKosticka/delay-packets/releases).
+For other Minecraft versions, use the [1.2.0 release table](VERIFICATION.md). It covers 1.19.4 through 26.4.1 and links to the matching releases, checksums and test results. Download all available versions from [Modrinth](https://modrinth.com/mod/delay-packets/versions). [GitHub releases](https://github.com/AgentKosticka/delay-packets/releases) contain the source release notes.
 
 1. Install Fabric Loader 0.20.1 or later and the [Fabric API](https://modrinth.com/mod/fabric-api) for your Minecraft version.
 2. Place the matching Delay Packets JAR in the client’s `mods` folder. Remove older copies first.

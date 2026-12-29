@@ -166,6 +166,31 @@ class PublisherTest(unittest.TestCase):
         with self.assertRaises(p.Failure):
             self.run_api(api, False)
 
+    def test_modrinth_changelog_omits_alternate_downloads(self):
+        filename = self.item["name"]
+        asset = f"https://github.com/{p.REPO}/releases/download/{p.quote(TAG)}/{p.quote(filename)}"
+        prose = "Actual notes with [source](https://github.com/AgentKosticka/delay-packets)."
+        for url in (asset, LINK):
+            body = (f"[**Download {filename}**]({url})\n\n{prose}\n\n"
+                    f"[GitHub release]({p.github_link(TAG)})\n"
+                    f"[Modrinth version]({LINK})\n")
+            self.assertEqual(prose + f"\n\n[GitHub release]({p.github_link(TAG)})", p.clean_changelog(body, TAG))
+
+    def test_public_listing_waits_for_cache_without_another_upload(self):
+        api = FakeAPI(self.item, existing=False)
+        real = api.__call__
+        reads = 0
+        def cached(service, path, **kwargs):
+            nonlocal reads
+            if service == p.MODRINTH and path == f"/project/{p.PROJECT}/version" and not kwargs.get("token"):
+                reads += 1
+                if reads <= 2:
+                    return []
+            return real(service, path, **kwargs)
+        with patch.object(p, "request", cached), patch.object(p.time, "sleep"):
+            self.assertEqual(LINK, p.publish(TAG, self.path))
+        self.assertEqual((1, 1), (api.post_count, api.patch_count))
+
     def test_pure_exact_rewrite_and_footer_removal(self):
         filename = self.item["name"]
         raw = f"https://raw.githubusercontent.com/{p.REPO}/{'a'*40}/{p.quote(filename)}"
