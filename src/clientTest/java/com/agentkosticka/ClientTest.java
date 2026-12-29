@@ -71,7 +71,7 @@ public final class ClientTest implements ClientModInitializer {
                 player.setXRot(10);
                 key(client, "hold.outgoing").setDown(true);
                 key(client, "hold.incoming").setDown(true);
-                client.getEntityRenderDispatcher().setRenderHitBoxes(true);
+                ClientTestHitboxes.enable(client);
             }
             case 29 -> {
                 Entity model = ghost();

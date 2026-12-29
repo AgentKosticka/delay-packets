@@ -1,4 +1,5 @@
 {
+  "key.category.packet-delay.main": "Delay Packets",
   "key.delaypackets.category.main": "Delay Packets",
   "key.delaypackets.keybinding.hold.outgoing": "Hold outgoing packets",
   "key.delaypackets.keybinding.hold.incoming": "Hold incoming packets",

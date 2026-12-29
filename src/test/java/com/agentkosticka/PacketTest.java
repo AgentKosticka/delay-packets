@@ -85,6 +85,7 @@ class PacketTest {
                     assertSame(packet, s.channel.readInbound(), name);
                     s.finish();
                 }
+                if (inbound && !bypass) LossChecks.check(packet, FACTORY);
                 if (outbound) {
                     Session s = new Session(HOLD);
                     s.current = gameplay;
@@ -251,6 +252,50 @@ class PacketTest {
         assertTrue(pending.isSuccess());
         assertSame(packet, s.channel.readOutbound());
         s.advance(DelayHandler.DELAY);
+        s.finish();
+    }
+
+    @Test
+    void outgoingOverflowReleasesBothQueuesAndDoesNotRearm() {
+        Session s = new Session(HOLD);
+        var incoming = FACTORY.newInstance(ClientboundSetTimePacket.class);
+        assertFalse(s.channel.writeInbound(incoming));
+        var pending = new ArrayList<io.netty.channel.ChannelFuture>();
+        var moves = new ArrayList<ServerboundMovePlayerPacket>();
+        for (int i = 0; i <= DelayHandler.CAPACITY; i++) {
+            var move = Movement.pos(i, 2, 3);
+            moves.add(move);
+            var result = s.channel.writeAndFlush(move);
+            pending.add(result);
+            if (i < DelayHandler.CAPACITY) assertFalse(result.isDone());
+        }
+        assertTrue(s.handler.resetRequested());
+        assertNull(s.handler.position());
+        assertSame(incoming, s.channel.readInbound());
+        for (int i = 0; i < moves.size(); i++) {
+            assertTrue(pending.get(i).isSuccess());
+            assertSame(moves.get(i), s.channel.readOutbound());
+        }
+        s.handler.configure(HOLD, START);
+        assertTrue(s.channel.writeInbound(incoming));
+        assertSame(incoming, s.channel.readInbound());
+        s.advance(DelayHandler.MAX_HOLD);
+        s.finish();
+    }
+
+    @Test
+    void togglingOneDirectionDoesNotExtendTheOtherWatchdog() {
+        Session s = new Session(HOLD);
+        var move = Movement.rot(-721, 4);
+        var pending = s.channel.writeAndFlush(move);
+        s.advance(DelayHandler.MAX_HOLD - 1);
+        s.handler.configure(new Controls(true, false, false, false, false), START);
+        assertFalse(pending.isDone());
+        s.advance(1);
+        assertTrue(pending.isSuccess());
+        assertSame(move, s.channel.readOutbound());
+        assertTrue(s.handler.resetRequested());
+        assertNull(s.handler.position());
         s.finish();
     }
 

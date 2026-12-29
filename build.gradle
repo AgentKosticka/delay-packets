@@ -19,10 +19,13 @@ def extras = since('1.21.5') ? 'merged' : since('1.21.2') ? 'position' : since('
 if (since('1.20.5')) sourceSets.test.java.srcDir 'src/compat/testBundles'
 sourceSets.main.java.srcDir "src/compat/extras/${extras}"
 
-def renderer = since('1.21.2') ? 'collect' : 'level'
+def renderer = since('1.21.9') ? 'extract' : since('1.21.2') ? 'collect' : 'level'
 def movement = since('1.21.2') ? 'collision' : 'ground'
 sourceSets.main.java.srcDir "src/compat/renderer/${renderer}"
 sourceSets.test.java.srcDir "src/compat/movement/${movement}"
+
+def keyCategory = since('1.21.9') ? 'category' : 'legacy'
+sourceSets.main.java.srcDir "src/compat/keys/${keyCategory}"
 
 group = 'com.agentkosticka'
 version = "${mod_version}+${minecraft_version}"
@@ -59,6 +62,8 @@ processResources {
 
 if (providers.gradleProperty('clientTest').isPresent()) {
     sourceSets.main.java.srcDir 'src/clientTest/java'
+    def renderTest = since('1.21.9') ? 'extract' : 'render'
+    sourceSets.main.java.srcDir "src/compat/testRender/${renderTest}"
     def world = since('1.21.2') ? 'lookup' : since('1.20.3') ? 'parent' : 'original'
     sourceSets.main.java.srcDir "src/compat/world/${world}"
     processResources {

@@ -41,7 +41,7 @@ public final class PacketDelayClient implements ClientModInitializer {
 
     private KeyMapping register(String action, int code) {
         return KeyBindingHelper.registerKeyBinding(new KeyMapping("key.delaypackets.keybinding." + action,
-                InputConstants.Type.KEYSYM, code, "key.delaypackets.category.main"));
+                InputConstants.Type.KEYSYM, code, KeyCategory.VALUE));
     }
 
     private void tick(Minecraft client) {
