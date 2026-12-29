@@ -27,7 +27,7 @@ public final class Ghost {
         if (owner != player || level != client.level) {
             level = client.level;
             owner = player;
-            model = new RemotePlayer(level, player.getGameProfile());
+            model = GhostModel.create(level, player.getGameProfile());
             model.noPhysics = true;
             model.setPose(player.getPose());
             model.setShiftKeyDown(player.isShiftKeyDown());

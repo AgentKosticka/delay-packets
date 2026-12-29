@@ -46,20 +46,20 @@ public final class ClientTest implements ClientModInitializer {
     }
 
     private void run(Minecraft client) {
-        if (!started && client.screen instanceof TitleScreen && client.getOverlay() == null) {
+        if (!started && ClientTestScreens.current(client) instanceof TitleScreen && ClientTestScreens.ready(client)) {
             started = true;
             if (FabricLoader.getInstance().isModLoaded("modmenu")
                     && FabricLoader.getInstance().isModLoaded("cloth-config")) {
-                var parent = client.screen;
+                var parent = ClientTestScreens.current(client);
                 var screen = new Menu().getModConfigScreenFactory().create(parent);
                 check(screen != null, "config screen missing");
-                client.setScreen(screen);
-                client.setScreen(parent);
+                ClientTestScreens.show(client, screen);
+                ClientTestScreens.show(client, parent);
                 System.out.println("DELAY MENU PASS");
             }
             ClientTestWorld.open(client);
         }
-        if (client.player == null || client.level == null || client.screen != null) return;
+        if (client.player == null || client.level == null || ClientTestScreens.current(client) != null) return;
         var player = client.player;
         var server = client.getSingleplayerServer();
         var id = player.getUUID();
@@ -76,6 +76,7 @@ public final class ClientTest implements ClientModInitializer {
             case 29 -> {
                 Entity model = ghost();
                 check(model != null && model.getZ() == origin, "missing or displaced ghost");
+                check(model.getId() != 0 && model.getId() != player.getId(), "invalid ghost ID");
                 check(client.level.getEntity(model.getId()) == null, "ghost registered in level");
                 check(client.level.getPlayerByUUID(id) == player, "local UUID replaced");
                 check(player.getYRot() == -720, "ghost changed real yaw");

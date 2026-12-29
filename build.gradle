@@ -25,6 +25,9 @@ def extras = since('1.21.5') ? 'merged' : since('1.21.2') ? 'position' : since('
 if (since('1.20.5')) sourceSets.test.java.srcDir 'src/compat/testBundles'
 sourceSets.main.java.srcDir "src/compat/extras/${extras}"
 
+def renderHost = since('26.2') ? 'extractor' : 'level'
+sourceSets.main.java.srcDir "src/compat/host/${renderHost}"
+
 def renderer = since('1.21.9') ? 'extract' : since('1.21.2') ? 'collect' : 'level'
 def movement = since('1.21.2') ? 'collision' : 'ground'
 sourceSets.main.java.srcDir "src/compat/renderer/${renderer}"
@@ -71,6 +74,8 @@ processResources {
 
 if (providers.gradleProperty('clientTest').isPresent()) {
     sourceSets.main.java.srcDir 'src/clientTest/java'
+    def screens = since('26.2') ? 'gui' : 'client'
+    sourceSets.main.java.srcDir "src/compat/screens/${screens}"
     def renderTest = since('1.21.9') ? 'extract' : 'render'
     sourceSets.main.java.srcDir "src/compat/testRender/${renderTest}"
     def world = unobfuscated ? 'difficulty' : since('1.21.11') ? 'rules' : since('1.21.2') ? 'lookup' : since('1.20.3') ? 'parent' : 'original'

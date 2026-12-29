@@ -17,6 +17,6 @@ final class ClientTestWorld {
                         new LevelSettings.DifficultySettings(Difficulty.PEACEFUL, false, false),
                         true, WorldDataConfiguration.DEFAULT),
                 new WorldOptions(42L, false, false), access -> access.lookupOrThrow(Registries.WORLD_PRESET)
-                        .getOrThrow(WorldPresets.FLAT).value().createWorldDimensions(), client.screen);
+                        .getOrThrow(WorldPresets.FLAT).value().createWorldDimensions(), ClientTestScreens.current(client));
     }
 }
