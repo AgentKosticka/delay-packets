@@ -51,6 +51,8 @@ processResources {
 
 if (providers.gradleProperty('clientTest').isPresent()) {
     sourceSets.main.java.srcDir 'src/clientTest/java'
+    def world = since('1.20.3') ? 'parent' : 'original'
+    sourceSets.main.java.srcDir "src/compat/world/${world}"
     processResources {
         inputs.property 'clientTest', true
         filesMatching('packet_delay.mixins.json') {

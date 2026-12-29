@@ -7,16 +7,8 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.client.player.RemotePlayer;
-import net.minecraft.core.registries.Registries;
 import net.minecraft.network.protocol.game.ClientboundSetExperiencePacket;
-import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.level.GameRules;
-import net.minecraft.world.level.GameType;
-import net.minecraft.world.level.LevelSettings;
-import net.minecraft.world.level.WorldDataConfiguration;
-import net.minecraft.world.level.levelgen.WorldOptions;
-import net.minecraft.world.level.levelgen.presets.WorldPresets;
 
 import java.util.Arrays;
 import java.util.List;
@@ -65,12 +57,7 @@ public final class ClientTest implements ClientModInitializer {
                 client.setScreen(parent);
                 System.out.println("DELAY MENU PASS");
             }
-            String name = "test-" + System.currentTimeMillis();
-            client.createWorldOpenFlows().createFreshLevel(name,
-                    new LevelSettings(name, GameType.CREATIVE, false, Difficulty.PEACEFUL, true,
-                            new GameRules(), WorldDataConfiguration.DEFAULT),
-                    new WorldOptions(42L, false, false), access -> access.registryOrThrow(Registries.WORLD_PRESET)
-                            .getOrThrow(WorldPresets.FLAT).createWorldDimensions());
+            ClientTestWorld.open(client);
         }
         if (client.player == null || client.level == null || client.screen != null) return;
         var player = client.player;
