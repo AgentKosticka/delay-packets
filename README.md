@@ -8,7 +8,7 @@ Delay Packets is a client-side Fabric mod for testing plugins and mods under del
 
 ## Installation
 
-**[Download Delay Packets 1.3.0 for Minecraft 26.4.1](https://modrinth.com/mod/delay-packets/version/CaldOkWS)**
+**[Download Delay Packets for Minecraft 26.4.1](https://modrinth.com/mod/delay-packets/versions?g=26.4.1)**
 
 For other Minecraft versions, use the [1.2.0 release table](VERIFICATION.md). It covers 1.19.4 through 26.4.1 and links to the matching releases, checksums and test results. Download all available versions from [Modrinth](https://modrinth.com/mod/delay-packets/versions). [GitHub releases](https://github.com/AgentKosticka/delay-packets/releases) contain the source release notes.
 
@@ -16,7 +16,7 @@ For other Minecraft versions, use the [1.2.0 release table](VERIFICATION.md). It
 2. Place the matching Delay Packets JAR in the client’s `mods` folder. Remove older copies first.
 3. To edit settings in-game, also install [Mod Menu](https://modrinth.com/mod/modmenu) and [Cloth Config](https://modrinth.com/mod/cloth-config).
 
-## Network simulation (1.3.0, Minecraft 26.4.1)
+## Network simulation (1.3.x, Minecraft 26.4.1)
 
 In Mod Menu, open Delay Packets → Configure → Network simulation. Both directions have a delay in milliseconds (0–5000) and loss percentage (0–100, decimals accepted). Save to apply. Disable the simulation to retain the values without using them. **Buffer limits** holds the per-direction message and memory caps. **Ghosts** keeps the player and server master switches. Expand **Server ghost categories** to set visibility and opacity (0–100%, default 50%) for entities, dropped items, experience orbs, block geometry and block outlines independently. A previous single server opacity is inherited by categories that do not yet have their own value. General edits the five original Minecraft keybinds.
 
