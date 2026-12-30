@@ -33,13 +33,66 @@ def movement = since('1.21.2') ? 'collision' : 'ground'
 sourceSets.main.java.srcDir "src/compat/renderer/${renderer}"
 sourceSets.test.java.srcDir "src/compat/movement/${movement}"
 
-def platform = unobfuscated ? 'modern' : 'legacy'
-sourceSets.main.java.srcDir "src/compat/platform/${platform}"
+if (!unobfuscated) sourceSets.main.java.srcDir 'src/compat/platform/legacy'
 
 def keyCategory = since('1.21.11') ? 'identifier' : since('1.21.9') ? 'category' : 'legacy'
 sourceSets.main.java.srcDir "src/compat/keys/${keyCategory}"
-if (since('26.4')) {
-    sourceSets.main.java.srcDir 'src/compat/preview26'
+// Keep the newest Java directly editable. Older API alternatives are commented
+// inside @since / @else / @end regions in the shared preview sources.
+def previewSources = { String folder, String taskName ->
+    def output = layout.buildDirectory.dir("generated/sources/${folder}")
+    def generate = tasks.register(taskName) {
+        def files = fileTree("src/compat/${folder}") { include '**/*.java' }
+        inputs.files(files).withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.property('minecraft', minecraft_version)
+        inputs.file('versions.csv')
+        outputs.dir(output)
+        doLast {
+            delete output
+            files.visit { f ->
+                if (f.directory) return
+                def dest = output.get().file(f.relativePath.pathString).asFile
+                dest.parentFile.mkdirs()
+                def enabled = []
+                def alternate = []
+                dest.withWriter('UTF-8') { writer ->
+                    f.file.eachLine('UTF-8') { line ->
+                        def marker = line.trim()
+                        if (marker.startsWith('// @since ')) {
+                            def threshold = marker.tokenize().last()
+                            assert versions.contains(threshold)
+                            enabled.add(since(threshold))
+                            alternate.add(false)
+                        } else if (marker == '// @else') {
+                            assert !alternate.empty && !alternate.last()
+                            alternate[-1] = true
+                            enabled[-1] = !enabled.last()
+                        } else if (marker == '// @end') {
+                            assert !enabled.empty
+                            enabled.removeLast()
+                            alternate.removeLast()
+                        } else if (enabled.every()) {
+                            boolean legacy = alternate.contains(true)
+                            if (legacy) assert line.startsWith('//|')
+                            def code = legacy ? line.substring(3) : line
+                            if (!since('26.2')) code = code.replace('EntityTypes', 'EntityType')
+                                    .replace('levelExtractor', 'levelRenderer')
+                                    .replace('extract.LevelExtractor', 'LevelRenderer').replace('LevelExtractor', 'LevelRenderer')
+                            if (!since('26.3')) code = code.replace('ClientboundSwingAnimationPacket', 'ClientboundAnimatePacket')
+                                    .replace('.chunkData()', '.getChunkData()').replace('.lightData()', '.getLightData()')
+                                    .replace('.skyUpdates()', '.getSkyUpdates()').replace('.blockUpdates()', '.getBlockUpdates()')
+                            writer.println(code)
+                        }
+                    }
+                    assert enabled.empty
+                }
+            }
+        }
+    }
+    sourceSets.main.java.srcDir generate
+}
+if (unobfuscated) {
+    previewSources('preview26', 'generatePreview')
     sourceSets.main.resources.srcDir 'src/compat/preview26/resources'
 }
 
@@ -75,19 +128,22 @@ processResources {
     inputs.property 'javaVersion', target.jdk
     filesMatching('fabric.mod.json') {
         expand(version: project.version, minecraft: minecraft_version, javaVersion: target.jdk)
-        if (since('26.4')) filter { it.replace('"packet_delay.mixins.json"', '"packet_delay.mixins.json", "packet_delay.preview26.mixins.json"') }
+        if (unobfuscated) filter { it.replace('"packet_delay.mixins.json"', '"packet_delay.mixins.json", "packet_delay.preview26.mixins.json"') }
     }
 }
 
 if (providers.gradleProperty('clientTest').isPresent()) {
-    def preview = since('26.4')
+    def preview = unobfuscated
     def screens = since('26.2') ? 'gui' : 'client'
     def renderTest = since('1.21.9') ? 'extract' : 'render'
     def world = unobfuscated ? 'difficulty' : since('1.21.11') ? 'rules' : since('1.21.2') ? 'lookup' : since('1.20.3') ? 'parent' : 'original'
     def probeSources = [preview ? 'src/compat/preview26-test' : 'src/clientTest/java',
                         "src/compat/screens/${screens}", "src/compat/world/${world}"]
     if (!preview) probeSources.add("src/compat/testRender/${renderTest}")
-    probeSources.each { sourceSets.main.java.srcDir it }
+    probeSources.each {
+        if (it == 'src/compat/preview26-test') previewSources('preview26-test', 'generateProbe')
+        else sourceSets.main.java.srcDir it
+    }
     def probeResources = preview ? 'src/compat/preview26-test/resources' : 'src/clientTest/resources'
     processResources {
         inputs.property 'clientTest', true
@@ -142,5 +198,11 @@ if (providers.gradleProperty('clientTest').isPresent()) {
     loom.runs.client {
         runDir "build/test-client/${minecraft_version}"
         vmArgs '-Xmx2G', '-Djava.awt.headless=true'
+    }
+}
+if (unobfuscated && !since('26.2')) {
+    sourceSets.main.java.srcDir 'src/compat/slime'
+    processResources.filesMatching('packet_delay.preview26.mixins.json') {
+        filter { it.replace('"PendingRender"', '"PendingRender", "SlimeSizeAccess"') }
     }
 }

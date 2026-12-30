@@ -22,9 +22,17 @@ public final class RelativeSequenceRegression implements ClientModInitializer {
   void observe(Packet<?> p) throws Exception {
       if(p instanceof ClientboundBundlePacket a){for(var child:a.subPackets())observe(child);return;}
       if(p instanceof ClientboundMoveEntityPacket m && id.getInt(m)==pig && m.hasPosition()){
+// @since 26.3
           var pos=m.getPositionDelta().decode(ref).endPosition(); ref.setBase(pos);expected.put(p,pos);rel++;
+// @else
+//|          var pos=ref.decode(m.getXa(),m.getYa(),m.getZa()); ref.setBase(pos);expected.put(p,pos);rel++;
+// @end
       } else if(p instanceof ClientboundEntityPositionSyncPacket s && s.id()==pig){
+// @since 26.3
           ref.setBase(s.position().endPosition());expected.put(p,ref.getBase());sync++;
+// @else
+//|          ref.setBase(s.values().position());expected.put(p,ref.getBase());sync++;
+// @end
       } else if(p instanceof ClientboundTeleportEntityPacket a && a.id()==pig){
           var start=new PositionMoveRotation(ref.getBase(),Vec3.ZERO,0,0);
           var v=PositionMoveRotation.calculateAbsolute(start,a.change(),a.relatives());
@@ -84,7 +92,11 @@ public final class RelativeSequenceRegression implements ClientModInitializer {
       if(t==160) {
         System.out.println("INDEPENDENT_RELATIVE completed tokens="+reports+" mismatched="+bad+" maximum="+max+" reads="+reads+" rawRelative="+rel+" rawSync="+sync);
         if(reports < 10 || bad != 0 || rel < 10) throw new AssertionError("Missing or incorrectly decoded relative samples");
+// @since 26.2
         quitting=true; mc.disconnect(new TitleScreen(),false); mc.gui.setScreen(new TitleScreen());
+// @else
+//|        quitting=true; mc.disconnect(new TitleScreen(),false); mc.setScreen(new TitleScreen());
+// @end
       }
     }catch(Throwable e){throw new AssertionError("Relative/detach regression",e);}
   }

@@ -80,7 +80,11 @@ public final class PendingBlocks {
             var source = mc.getBlockColors().getTintSource(block, i);
             tints[i] = source == null ? 0xffffff : source.colorInWorld(block, mc.level, pos);
         }
+// @since 26.2
         int light = LightCoordsUtil.getLightCoords(mc.level, pos);
+// @else
+//|        int light = net.minecraft.client.renderer.LevelRenderer.getLightCoords(mc.level, pos);
+// @end
         frames.computeIfAbsent(frame, ignored -> new ArrayList<>()).add(
                 new Shape(pos.immutable(), List.copyOf(parts), tints, atlas, light, alpha));
         return true;

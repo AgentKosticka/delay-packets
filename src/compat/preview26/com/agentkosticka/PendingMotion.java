@@ -1,7 +1,9 @@
 package com.agentkosticka;
 
 import net.minecraft.util.Mth;
+// @since 26.3
 import net.minecraft.world.entity.PositionPath;
+// @end
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.network.protocol.game.ClientboundSwingAnimationPacket;
 import net.minecraft.network.protocol.Packet;
@@ -20,10 +22,18 @@ public final class PendingMotion {
     }
 
     /** The packet token distinguishes new observations from the same queued packet next frame. */
+// @since 26.3
     public record Target(Aim aim, PositionPath path, Packet<?> movement, Packet<?> teleport, Aim snap,
+// @else
+//|    public record Target(Aim aim, Vec3 path, Packet<?> movement, Packet<?> teleport, Aim snap,
+// @end
                          ClientboundSwingAnimationPacket swing, Packet<?> hurt, Packet<?> death) {
         public Target(Aim initial) { this(initial, null, null, null, null, null, null, null); }
+// @since 26.3
         public Target move(Aim next, PositionPath route, Packet<?> packet, boolean instant) {
+// @else
+//|        public Target move(Aim next, Vec3 route, Packet<?> packet, boolean instant) {
+// @end
             return new Target(next, route, packet, instant ? packet : teleport, instant ? next : snap, swing, hurt, death);
         }
         public Target rotate(Aim next) { return new Target(next, path, movement, teleport, snap, swing, hurt, death); }
@@ -86,7 +96,12 @@ public final class PendingMotion {
         death = target.death();
     }
 
+// @since 26.3
     private List<Step> route(PositionPath route, Vec3 end) {
+// @else
+//|    private List<Step> route(Vec3 route, Vec3 end) {
+// @end
+// @since 26.3
         if (route instanceof PositionPath.Stepped stepped && !stepped.steps().isEmpty()) {
             var steps = new ArrayList<Step>();
             // A PositionStep tickOffset is its duration, not its absolute time.
@@ -96,6 +111,7 @@ public final class PendingMotion {
             }
             if (steps.getLast().end().equals(end)) return List.copyOf(steps);
         }
+// @end
         return List.of(new Step(end, updateTicks));
     }
 
@@ -105,7 +121,10 @@ public final class PendingMotion {
         Vec3 before = current.position();
         Vec3 position = before;
         if (duration > 0) {
-            elapsed = Math.min(duration, elapsed + ticks);
+            // The first render delta includes time before this packet was observed.
+            // Show one intermediate frame even after a slow chunk or shader load.
+            float movementTicks = elapsed == 0 ? Math.min(ticks, 1f) : ticks;
+            elapsed = Math.min(duration, elapsed + movementTicks);
             position = elapsed == duration ? to.position() : samplePath(elapsed);
         }
         // Head-only look packets must not restart a movement path.
@@ -138,6 +157,7 @@ public final class PendingMotion {
     public float age() { return age; }
     public float deathTime() { return deathTime; }
     public boolean hurt() { return hurt != null && hurtAge < 10; }
+// @since 26.3
     public LivingEntity.SwingDescription swing() {
         if (swing == null || swingAge >= Math.max(1, swing.animation().duration())) return null;
         return new LivingEntity.SwingDescription(swing.hand(), swing.animation(), Math.max(1, swing.animation().duration()));
@@ -145,4 +165,13 @@ public final class PendingMotion {
     public float swingProgress() {
         return swing() == null ? 0f : Math.min(1, swingAge / Math.max(1, swing.animation().duration()));
     }
+// @else
+//|    // Legacy animation packets carry only the hand. Vanilla's default swing lasts six ticks.
+//|    public net.minecraft.world.InteractionHand swing() {
+//|        if (swing == null || swingAge >= 6) return null;
+//|        return swing.getAction() == ClientboundAnimatePacket.SWING_OFF_HAND
+//|                ? net.minecraft.world.InteractionHand.OFF_HAND : net.minecraft.world.InteractionHand.MAIN_HAND;
+//|    }
+//|    public float swingProgress() { return swing() == null ? 0f : swingAge / 6f; }
+// @end
 }

@@ -220,7 +220,7 @@ final class DelayHandler extends ChannelDuplexHandler {
                 cost = Math.min(BufferLimits.HARD_BYTES + 1, cost + cost(child));
             return cost;
         }
-        long known = ExtraPackets.retainedBytes(packet);
+        long known = ClientPlatform.retainedBytes(packet);
         if (known >= 0) return known;
         String name = packet.getClass().getSimpleName();
         if (name.contains("ChunkWithLight")) return 512 * 1024;

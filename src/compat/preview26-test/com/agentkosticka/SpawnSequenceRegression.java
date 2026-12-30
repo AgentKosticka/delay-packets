@@ -119,7 +119,11 @@ public final class SpawnSequenceRegression implements ClientModInitializer {
                     sp.level().addFreshEntity(pig);
                 });
                 case 237 -> { check(seenMoved>0, "teardown verification lacks queued spawn");
+// @since 26.2
                     quitting=true; mc.disconnect(new TitleScreen(),false); mc.gui.setScreen(new TitleScreen());}
+// @else
+//|                    quitting=true; mc.disconnect(new TitleScreen(),false); mc.setScreen(new TitleScreen());}
+// @end
             }
         } catch(Throwable ex) { throw new AssertionError("spawn diagnostic regression",ex); }
     }

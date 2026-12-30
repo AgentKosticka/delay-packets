@@ -36,7 +36,7 @@ public final class PacketDelayClient implements ClientModInitializer {
         blocks = register("disable.bu", InputConstants.KEY_INSERT);
         entities = register("disable.eu", InputConstants.KEY_END);
         timed = register("delay.outgoing", InputConstants.UNKNOWN.getValue());
-        ExtraPackets.registerPreview();
+        ClientPlatform.registerPreview();
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
     }
 

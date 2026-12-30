@@ -173,9 +173,17 @@ public final class ClientTest implements ClientModInitializer {
                         toggleButton = (net.minecraft.client.gui.components.Button)field.get(toggle);
                     } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
                     boolean before = toggle.getValue();
+// @since 26.4
                     toggleButton.onPress(new net.minecraft.client.input.KeyEvent(257,0,0,false));
+// @else
+//|                    toggleButton.onPress(new net.minecraft.client.input.KeyEvent(257,0,0));
+// @end
                     check(toggle.getValue() != before, "ghost toggle did not change");
+// @since 26.4
                     toggleButton.onPress(new net.minecraft.client.input.KeyEvent(257,0,0,false));
+// @else
+//|                    toggleButton.onPress(new net.minecraft.client.input.KeyEvent(257,0,0));
+// @end
                     check(toggle.getValue() == before, "ghost toggle did not restore");
                 }
             }
@@ -200,7 +208,11 @@ public final class ClientTest implements ClientModInitializer {
                     try {
                         var field = me.shedaniel.clothconfig2.gui.entries.BooleanListEntry.class.getDeclaredField("buttonWidget");
                         field.setAccessible(true);
+// @since 26.4
                         ((net.minecraft.client.gui.components.Button)field.get(toggle)).onPress(new net.minecraft.client.input.KeyEvent(257,0,0,false));
+// @else
+//|                        ((net.minecraft.client.gui.components.Button)field.get(toggle)).onPress(new net.minecraft.client.input.KeyEvent(257,0,0));
+// @end
                     } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
                     check(!toggle.getValue(), "category toggle did not change");
                 }
@@ -291,12 +303,20 @@ public final class ClientTest implements ClientModInitializer {
                 check(GhostRenderState.isGhost(submittedPlayer) && GhostRenderState.alpha(submittedPlayer)==77,"player alpha did not apply");
                 check(player.isCrouching() && !submittedPlayer.isCrouching && submittedPlayer.pose == heldFrame.pose,"live crouch leaked into historical frame");
                 check(submittedPlayer.ageInTicks==heldFrame.ageInTicks && submittedPlayer.walkAnimationPos==heldFrame.walkAnimationPos
+// @since 26.3
                         && submittedPlayer.swingAnimation==heldFrame.swingAnimation && submittedPlayer.bodyRot==heldFrame.bodyRot,
+// @else
+//|                        && submittedPlayer.attackTime==heldFrame.attackTime && submittedPlayer.bodyRot==heldFrame.bodyRot,
+// @end
                         "historical animation advanced during hold");
                 check(submittedPlayer.headEquipment.is(Items.DIAMOND_HELMET),"historical rendered equipment lost");
                 client.options.keyShift.setDown(false);
                 check(client.crosshairPickEntity!=model,"targetable ghost");
+// @since 26.2
                 net.minecraft.client.Screenshot.grab(client,false);
+// @else
+//|                net.minecraft.client.Screenshot.grab(client.gameDirectory,client.getMainRenderTarget(),msg -> {});
+// @end
                 player.setItemSlot(EquipmentSlot.HEAD,ItemStack.EMPTY);
                 key(client,"hold.incoming").setDown(false);
             }
@@ -374,7 +394,11 @@ public final class ClientTest implements ClientModInitializer {
                 check(PendingGhostProbe.pigMovedBetween(oldPigX,oldPigX+1.2),"no intermediate animated pig ghost frame");
                 check(slimeModelAlpha==166 && sheepModelAlpha==166 && catModelAlpha==166,
                         "generic slime/wool/collar alpha wrong: "+slimeModelAlpha+"/"+sheepModelAlpha+"/"+catModelAlpha);
+// @since 26.2
                 net.minecraft.client.Screenshot.grab(client,false);
+// @else
+//|                net.minecraft.client.Screenshot.grab(client.gameDirectory,client.getMainRenderTarget(),msg -> {});
+// @end
                 System.out.println("HOLD ONLY PASS: independent server ghosts; shell, pumpkin, wool, collar at 65%");
                 PacketDelayClient.SETTINGS.incomingDelayMs=1000;
             }
@@ -405,7 +429,11 @@ public final class ClientTest implements ClientModInitializer {
                 check(Math.abs(renderedPigX-targetPigX)<0.3,"held ghost froze after 2048 updates or delay toggle: "+renderedPigX+" vs "+targetPigX);
                 check(PendingGhostProbe.blockAt(changed,"block/diamond_block",166),"latest diamond ghost geometry never submitted");
                 check(Math.abs(client.level.getEntity(pigId).getX()-oldPigX)<0.2 && !client.level.getBlockState(changed).is(Blocks.DIAMOND_BLOCK),"held updates changed live world");
+// @since 26.2
                 net.minecraft.client.Screenshot.grab(client,false);
+// @else
+//|                net.minecraft.client.Screenshot.grab(client.gameDirectory,client.getMainRenderTarget(),msg -> {});
+// @end
                 key(client,"hold.incoming").setDown(false);
                 System.out.println("HOLD TRANSITION PASS: latest entity/block after >2048 packets and delay off; independent toggles");
             }
@@ -450,7 +478,11 @@ public final class ClientTest implements ClientModInitializer {
                         && submittedPlayer.elytraRotX==flyingFrame.elytraRotX && submittedPlayer.elytraRotY==flyingFrame.elytraRotY
                         && submittedPlayer.chestEquipment.is(Items.ELYTRA),"elytra frame or equipment changed");
                 System.out.println("FLIGHT FRAME PASS: frozen elytra pose survives live landing/equipment change");
+// @since 26.2
                 net.minecraft.client.Screenshot.grab(client,false);
+// @else
+//|                net.minecraft.client.Screenshot.grab(client.gameDirectory,client.getMainRenderTarget(),msg -> {});
+// @end
                 key(client,"hold.outgoing").setDown(false);
             }
             case 245 -> server.execute(()-> {
@@ -515,7 +547,11 @@ public final class ClientTest implements ClientModInitializer {
                         check(Math.abs(client.level.getEntity(pigId).getX()-oldPigX)<0.2,"queued movement affected live entity");
                         check(!client.level.getBlockState(changed).is(Blocks.STONE),"queued block affected live world");
                         check(!PendingView.packets(client).isEmpty(),"no pending snapshot");
+// @since 26.2
                         net.minecraft.client.Screenshot.grab(client,false);
+// @else
+//|                        net.minecraft.client.Screenshot.grab(client.gameDirectory,client.getMainRenderTarget(),msg -> {});
+// @end
                     }
                     if (System.nanoTime()-stressStarted > 30_000_000_000L && stressTicks>160) {
                         System.out.println("FIVE SECOND PASS: 30s real integrated session; queue peak "+peakQueue);

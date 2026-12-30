@@ -30,7 +30,9 @@ import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.PositionMoveRotation;
+// @since 26.3
 import net.minecraft.world.entity.PositionPath;
+// @end
 import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
@@ -152,7 +154,11 @@ abstract class PendingRender {
         // either category is off, never submit that category's geometry.
         int geometryAlpha = GhostAppearance.serverAlpha(ServerCategory.BLOCK_GEOMETRY);
         int outlineAlpha = GhostAppearance.serverAlpha(ServerCategory.BLOCK_OUTLINES);
+// @since 26.2
         try (var collector = ((LevelExtractor)(Object)this).collectPerFrameMainThreadGizmos()) {
+// @else
+//|        try (var collector = ((LevelRenderer)(Object)this).collectPerFrameGizmos()) {
+// @end
             for (var marker : markers) {
                 int color = GhostAppearance.tint(0x9ed6ff, marker.getValue());
                 Gizmos.cuboid(marker.getKey(), GizmoStyle.strokeAndFill(color, 1, color));
@@ -220,8 +226,16 @@ abstract class PendingRender {
             living.deathTime = Math.max(living.deathTime, motion.deathTime());
             living.hasRedOverlay |= motion.hurt() || motion.deathTime() > 0;
             if (living instanceof ArmedEntityRenderState armed && target.swing() != null) {
+// @since 26.3
                 armed.currentSwing = motion.swing();
+// @else
+//|                armed.attackArm = motion.swing() == net.minecraft.world.InteractionHand.OFF_HAND ? armed.mainArm.getOpposite() : armed.mainArm;
+// @end
+// @since 26.3
                 armed.swingAnimation = motion.swingProgress();
+// @else
+//|                armed.attackTime = motion.swingProgress();
+// @end
             }
         }
         GhostRenderState.mark(ghost, alpha);
@@ -265,38 +279,70 @@ abstract class PendingRender {
         if (packet instanceof ClientboundTeleportEntityPacket teleport) return teleport.id();
         if (packet instanceof ClientboundMoveEntityPacket move) return ((MoveEntityIdAccess)(Object)move).delayPackets$id();
         if (packet instanceof ClientboundRotateHeadPacket head) return ((RotateHeadIdAccess)(Object)head).delayPackets$id();
+// @since 26.3
         if (packet instanceof ClientboundSwingAnimationPacket swing) return swing.entityId();
+// @else
+//|        if (packet instanceof ClientboundAnimatePacket swing) return swing.getId();
+// @end
         if (packet instanceof ClientboundHurtAnimationPacket hurt) return hurt.id();
         if (packet instanceof ClientboundDamageEventPacket hurt) return hurt.entityId();
         if (packet instanceof ClientboundEntityEventPacket event && PendingDeath.isDeath(event)) return PendingDeath.entityId(event);
         if (packet instanceof ClientboundSetEntityDataPacket data) return data.id();
+// @since 26.4
         if (packet instanceof ClientboundTakeItemEntityPacket take) return take.itemId();
+// @else
+//|        if (packet instanceof ClientboundTakeItemEntityPacket take) return take.getItemId();
+// @end
         return Integer.MIN_VALUE;
     }
 
     private static PendingMotion.Target changed(Packet<?> packet, PendingMotion.Target old, boolean living) {
         var aim = old.aim();
         if (packet instanceof ClientboundEntityPositionSyncPacket sync) {
+// @since 26.3
             var next = new PendingMotion.Aim(sync.hasPosition() ? sync.position().endPosition() : aim.position(),
+// @since 26.4
                     sync.yRot(), sync.xRot(), sync.yHeadRot());
+// @else
+//|                    sync.yRot(), sync.xRot(), aim.headYaw());
+// @end
             if (!sync.hasPosition()) return old.rotate(next);
             return old.move(next, sync.position(), packet, aim.position().distanceToSqr(next.position()) > 64*64);
+// @else
+//|            var pos = sync.values();
+//|            var next = new PendingMotion.Aim(pos.position(), pos.yRot(), pos.xRot(), aim.headYaw());
+//|            return old.move(next, pos.position(), packet, aim.position().distanceToSqr(next.position()) > 64*64);
+// @end
         } else if (packet instanceof ClientboundTeleportEntityPacket teleport) {
             var base = new PositionMoveRotation(aim.position(), Vec3.ZERO, aim.yaw(), aim.pitch());
             var absolute = PositionMoveRotation.calculateAbsolute(base, teleport.change(), teleport.relatives());
             var next = new PendingMotion.Aim(absolute.position(), absolute.yRot(), absolute.xRot(), absolute.yRot());
+// @since 26.3
             return old.move(next, PositionPath.of(next.position()), packet, true);
+// @else
+//|            return old.move(next, next.position(), packet, true);
+// @end
         } else if (packet instanceof ClientboundMoveEntityPacket move && (move.hasPosition() || move.hasRotation())) {
             var codec = new VecDeltaCodec(); codec.setBase(aim.position());
+// @since 26.3
             PositionPath path = move.hasPosition() ? move.getPositionDelta().decode(codec) : null;
             var next = new PendingMotion.Aim(path == null ? aim.position() : path.endPosition(),
+// @else
+//|            Vec3 path = move.hasPosition() ? codec.decode(move.getXa(), move.getYa(), move.getZa()) : null;
+//|            var next = new PendingMotion.Aim(path == null ? aim.position() : path,
+// @end
                     move.hasRotation() ? move.getYRot() : aim.yaw(), move.hasRotation() ? move.getXRot() : aim.pitch(),
                     aim.headYaw());
             return path == null ? old.rotate(next) : old.move(next, path, packet, false);
         } else if (packet instanceof ClientboundRotateHeadPacket head) {
             return old.rotate(new PendingMotion.Aim(aim.position(), aim.yaw(), aim.pitch(), head.getYHeadRot()));
         } else if (packet instanceof ClientboundSwingAnimationPacket swing) {
+// @since 26.3
             return old.swing(swing);
+// @else
+//|            return swing.getAction() == ClientboundAnimatePacket.SWING_MAIN_HAND ||
+//|                    swing.getAction() == ClientboundAnimatePacket.SWING_OFF_HAND ? old.swing(swing) : old;
+// @end
         } else if (packet instanceof ClientboundHurtAnimationPacket || packet instanceof ClientboundDamageEventPacket) {
             return old.hurt(packet);
         } else if (living && packet instanceof ClientboundEntityEventPacket event && PendingDeath.isDeath(event)) {
@@ -316,7 +362,11 @@ abstract class PendingRender {
             return;
         }
         if (packet instanceof ClientboundRemoveEntitiesPacket removal) {
+// @since 26.3
             for (int id : removal.entityIds()) {
+// @else
+//|            for (int id : removal.getEntityIds()) {
+// @end
                 removed.add(id); var entity = mc.level.getEntity(id); entities.remove(entity); drops.remove(entity); spawns.remove(id); invisible.remove(id);
             }
             return;
@@ -352,7 +402,11 @@ abstract class PendingRender {
                 var drop = drops.computeIfAbsent(entity, PendingSpawn::forExisting);
                 if (drop != null) {
                     if (packet instanceof ClientboundSetEntityDataPacket data) drop.metadata(data);
+// @since 26.4
                     if (packet instanceof ClientboundTakeItemEntityPacket take) drop.take(take.amount());
+// @else
+//|                    if (packet instanceof ClientboundTakeItemEntityPacket take) drop.take(take.getAmount());
+// @end
                 }
             }
             if (next != old || entities.containsKey(entity) || invisible.contains(id)
@@ -362,7 +416,11 @@ abstract class PendingRender {
             var spawn = spawns.get(id);
             if (spawn == null) return;
             if (packet instanceof ClientboundSetEntityDataPacket data) spawn.spawn().metadata(data);
+// @since 26.4
             if (packet instanceof ClientboundTakeItemEntityPacket take) spawn.spawn().take(take.amount());
+// @else
+//|            if (packet instanceof ClientboundTakeItemEntityPacket take) spawn.spawn().take(take.getAmount());
+// @end
             spawns.put(id, new SpawnPreview(spawn.packet(), spawn.spawn(), changed(packet, spawn.target(), spawn.spawn().mob())));
         }
     }

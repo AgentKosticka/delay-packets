@@ -110,7 +110,11 @@ public final class BlockPredictionRegression implements ClientModInitializer {
             case 47 -> {
                 check(outboundHeldOnServer, "outgoing hold changed actual server blocks");
                 check(seen(outBreak).localRed>0 && seen(outPlace).localBlue>0, "outgoing held break/place local outline not drawn");
+// @since 26.2
                 net.minecraft.client.Screenshot.grab(mc,false);
+// @else
+//|                net.minecraft.client.Screenshot.grab(mc.gameDirectory,mc.getMainRenderTarget(),msg -> {});
+// @end
                 hold(mc,"outgoing",false);
             }
             case 65 -> {
@@ -145,7 +149,11 @@ public final class BlockPredictionRegression implements ClientModInitializer {
                 check(seen(inBreak).receivedRed>0 && seen(inPlace).receivedBlue>0,"same predicted and received state lost red/blue outlines");
                 check(seen(rejected).receivedBlue>conflictReceivedBeforePrediction && seen(rejected).localBlue==0,"received contradiction did not take priority");
                 check(mc.level.getBlockState(rejected).is(Blocks.STONE),"correction mutated client world before receipt release");
+// @since 26.2
                 net.minecraft.client.Screenshot.grab(mc,false);
+// @else
+//|                net.minecraft.client.Screenshot.grab(mc.gameDirectory,mc.getMainRenderTarget(),msg -> {});
+// @end
                 var settings=PacketDelayClient.SETTINGS;
                 settings.serverBlockGeometryOpacity=40; settings.showServerBlockGeometry=true;
                 settings.serverBlockOutlinesOpacity=65; settings.showServerBlockOutlines=false;

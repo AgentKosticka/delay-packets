@@ -66,7 +66,11 @@ public final class SpriteRegression implements ClientModInitializer {
                 server.execute(()->{var sp=server.getPlayerList().getPlayer(uid);var item=sp.level().getEntity(itemId);var orb=sp.level().getEntity(xpId);
                     item.setPos(itemMoved.x,itemMoved.y,itemMoved.z);orb.setPos(orbMoved.x,orbMoved.y,orbMoved.z);
                     item.setDeltaMovement(Vec3.ZERO);orb.setDeltaMovement(Vec3.ZERO);
+// @since 26.2
                     item.syncPosition=true;item.needsSync=true;orb.syncPosition=true;orb.needsSync=true;});
+// @else
+//|                    item.hurtMarked=true;item.needsSync=true;orb.hurtMarked=true;orb.needsSync=true;});
+// @end
             }
             case 100 -> {
                 check(movedItem>0 && movedOrb>0,"sprite motion not submitted item="+movedItem+" xp="+movedOrb+ " queue="+PendingView.packets(mc).stream().map(p->p.getClass().getSimpleName()).toList());
@@ -111,7 +115,11 @@ public final class SpriteRegression implements ClientModInitializer {
             case 205 -> server.execute(()->{var sp=server.getPlayerList().getPlayer(uid);var item=sp.level().getEntity(itemId);var orb=sp.level().getEntity(xpId);
                 item.setPos(itemMoved.x,itemMoved.y,itemMoved.z);orb.setPos(orbMoved.x,orbMoved.y,orbMoved.z);
                     item.setDeltaMovement(Vec3.ZERO);orb.setDeltaMovement(Vec3.ZERO);
+// @since 26.2
                     item.syncPosition=true;item.needsSync=true;orb.syncPosition=true;orb.needsSync=true;});
+// @else
+//|                    item.hurtMarked=true;item.needsSync=true;orb.hurtMarked=true;orb.needsSync=true;});
+// @end
             case 247 -> {
                 check(movedItem>0&&movedOrb>0,"known delivered sprites did not preview held movement "+movedItem+"/"+movedOrb);
                 var liveItem=mc.level.getEntity(itemId).position();var liveOrb=mc.level.getEntity(xpId).position();

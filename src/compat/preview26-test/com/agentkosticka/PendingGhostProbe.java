@@ -26,7 +26,17 @@ public final class PendingGhostProbe {
         var motion = new PendingMotion(new PendingMotion.Aim(zero,170,0,170), 3, 10, 0, 40);
         var packet = new net.minecraft.network.protocol.game.ClientboundSetExperiencePacket(0,0,1);
         var target = new PendingMotion.Target(motion.aim()).move(new PendingMotion.Aim(end,-170,15,-170),
+// @since 26.3
                 net.minecraft.world.entity.PositionPath.of(end), packet, false);
+// @else
+//|                end, packet, false);
+// @end
+        var slow = new PendingMotion(motion.aim(), 3, 10, 0, 40);
+        slow.observe(target);
+        slow.advance(5);
+        require(Math.abs(slow.aim().position().x - 1) < 0.0001, "late first frame skipped interpolation");
+        slow.advance(3);
+        require(slow.aim().position().equals(end), "slow frame did not converge");
         motion.observe(target);
         motion.advance(1);
         require(Math.abs(motion.aim().position().x - 1) < 0.0001 && motion.speed() > 0 && motion.phase()>10,
@@ -43,12 +53,21 @@ public final class PendingGhostProbe {
         var aim = new PendingMotion.Aim(snap,0,0,0);
         var teleport = net.minecraft.network.protocol.game.ClientboundTeleportEntityPacket.teleport(1,
                 new net.minecraft.world.entity.PositionMoveRotation(snap,zero,0,0), java.util.Set.of(), true);
+// @since 26.3
         motion.observe(target.move(aim, net.minecraft.world.entity.PositionPath.of(snap), teleport, true));
+// @else
+//|        motion.observe(target.move(aim, snap, teleport, true));
+// @end
         require(motion.aim().position().equals(snap), "teleport was interpolated");
+// @since 26.3
         var turn = new net.minecraft.world.phys.Vec3(10,0,2);
         var finish = new net.minecraft.world.phys.Vec3(12,0,2);
         var route = net.minecraft.world.entity.PositionPath.stepped(List.of(
+// @since 26.4
                 new net.minecraft.world.entity.PositionStep(turn,1), new net.minecraft.world.entity.PositionStep(finish,2)), false);
+// @else
+//|                new net.minecraft.world.entity.PositionStep(turn,1), new net.minecraft.world.entity.PositionStep(finish,2)));
+// @end
         target = new PendingMotion.Target(aim).move(new PendingMotion.Aim(finish,30,0,30), route,
                 new net.minecraft.network.protocol.game.ClientboundSetExperiencePacket(0,0,2), false);
         motion.observe(target); motion.advance(1);
@@ -64,6 +83,7 @@ public final class PendingGhostProbe {
                 "received swing not animated");
         motion.advance(20); motion.observe(target.swing(swing));
         require(motion.swing()==null, "same queued swing replayed every frame");
+// @end
         var zeroHealth = new net.minecraft.network.protocol.game.ClientboundSetExperiencePacket(0,0,3);
         var deathEvent = new net.minecraft.network.protocol.game.ClientboundSetExperiencePacket(0,0,4);
         var dying = target.die(zeroHealth);

@@ -104,8 +104,16 @@ public final class PlayerRenderSnapshot implements GhostFrame {
         s.mainArm = v.mainArm;
         s.rightArmPose = v.rightArmPose;
         s.leftArmPose = v.leftArmPose;
+// @since 26.3
         s.currentSwing = v.currentSwing;
+// @else
+//|        s.attackArm = v.attackArm; s.swingAnimationType = v.swingAnimationType;
+// @end
+// @since 26.3
         s.swingAnimation = v.swingAnimation;
+// @else
+//|        s.attackTime = v.attackTime;
+// @end
         s.swimAmount = v.swimAmount;
         s.speedValue = v.speedValue;
         s.maxCrossbowChargeDuration = v.maxCrossbowChargeDuration;

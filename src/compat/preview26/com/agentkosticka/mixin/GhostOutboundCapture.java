@@ -22,7 +22,11 @@ abstract class GhostOutboundCapture {
     private void capture(Packet<?> packet, CallbackInfo ci) {
         if (!minecraft.isSameThread() || minecraft.player == null || minecraft.getConnection() != (Object)this) return;
         if (packet instanceof ServerboundMovePlayerPacket || packet instanceof ServerboundPlayerInputPacket
+// @since 26.3
                 || packet instanceof ServerboundPlayerCommandPacket || packet instanceof ServerboundPunchPacket
+// @else
+//|                || packet instanceof ServerboundPlayerCommandPacket || packet instanceof ServerboundSwingPacket
+// @end
                 || packet instanceof ServerboundPlayerActionPacket || packet instanceof ServerboundUseItemPacket
                 || packet instanceof ServerboundUseItemOnPacket || packet instanceof ServerboundSetCarriedItemPacket)
             GhostFrames.capture(minecraft.player, packet, connection);

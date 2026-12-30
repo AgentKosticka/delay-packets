@@ -26,7 +26,11 @@ import net.minecraft.world.entity.animal.feline.CatVariant;
 import net.minecraft.world.entity.animal.pig.PigVariant;
 import net.minecraft.world.entity.animal.pig.PigVariants;
 import net.minecraft.world.entity.animal.wolf.WolfVariant;
+// @since 26.2
 import net.minecraft.world.entity.monster.cubemob.AbstractCubeMob;
+// @else
+//|import net.minecraft.world.entity.monster.Slime;
+// @end
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.ItemDisplayContext;
@@ -120,10 +124,16 @@ public final class PendingSpawn {
         static EntityDataAccessor<Pose> pose() { return DATA_POSE; }
     }
 
+// @since 26.2
     private abstract static class CubeKeys extends AbstractCubeMob {
         private CubeKeys(EntityType<? extends AbstractCubeMob> type, Level level) { super(type, level); }
         static EntityDataAccessor<Integer> size() { return ID_SIZE; }
     }
+// @else
+//|    private static class CubeKeys {
+//|        static EntityDataAccessor<Integer> size() { return com.agentkosticka.mixin.SlimeSizeAccess.delayPackets$size(); }
+//|    }
+// @end
 
     private abstract static class OrbKeys extends ExperienceOrb {
         private OrbKeys(EntityType<? extends ExperienceOrb> type, Level level) { super(type, level); }
@@ -169,7 +179,11 @@ public final class PendingSpawn {
                 woolColor = DyeColor.byId(value & 15);
                 sheared = (value & 16) != 0;
             } else if (cube() && matches(item, CubeKeys.size()) && item.value() instanceof Integer value) {
+// @since 26.2
                 size = Math.max(1, Math.min(value, AbstractCubeMob.MAX_SIZE));
+// @else
+//|                size = Math.max(1, Math.min(value, Slime.MAX_SIZE));
+// @end
             } else if (item.value() instanceof Holder<?> holder) {
                 if (type == EntityTypes.PIG && item.serializer() == EntityDataSerializers.PIG_VARIANT
                         && holder.value() instanceof PigVariant value) pigVariant = value;
@@ -227,7 +241,11 @@ public final class PendingSpawn {
         var dimensions = dimensions();
         state.boundingBoxWidth = dimensions.width(); state.boundingBoxHeight = dimensions.height();
         state.eyeHeight = dimensions.eyeHeight();
+// @since 26.2
         state.lightCoords = LightCoordsUtil.getLightCoords(client.level, at);
+// @else
+//|        state.lightCoords = net.minecraft.client.renderer.LevelRenderer.getLightCoords(client.level, at);
+// @end
         if (type == EntityTypes.EXPERIENCE_ORB)
             state.lightCoords = LightCoordsUtil.withBlock(state.lightCoords, Math.min(15,LightCoordsUtil.block(state.lightCoords)+7));
         return state;
@@ -264,7 +282,11 @@ public final class PendingSpawn {
         state.boundingBoxWidth = dimensions.width();
         state.boundingBoxHeight = dimensions.height();
         state.eyeHeight = dimensions.eyeHeight();
+// @since 26.2
         state.lightCoords = LightCoordsUtil.getLightCoords(client.level, at);
+// @else
+//|        state.lightCoords = net.minecraft.client.renderer.LevelRenderer.getLightCoords(client.level, at);
+// @end
         state.pose = pose;
         state.isBaby = baby;
         state.scale = 1f;
@@ -306,8 +328,16 @@ public final class PendingSpawn {
             humanoid.isVisuallySwimming = pose == Pose.SWIMMING;
         }
         if (state instanceof ArmedEntityRenderState armed && motion.swing() != null) {
+// @since 26.3
             armed.currentSwing = motion.swing();
+// @else
+//|            armed.attackArm = motion.swing() == net.minecraft.world.InteractionHand.OFF_HAND ? armed.mainArm.getOpposite() : armed.mainArm;
+// @end
+// @since 26.3
             armed.swingAnimation = motion.swingProgress();
+// @else
+//|            armed.attackTime = motion.swingProgress();
+// @end
         }
         return state;
     }

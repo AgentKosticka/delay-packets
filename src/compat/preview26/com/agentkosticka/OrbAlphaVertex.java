@@ -13,7 +13,9 @@ public final class OrbAlphaVertex implements VertexConsumer {
     @Override public VertexConsumer setUv(float u,float v){out.setUv(u,v);return this;}
     @Override public VertexConsumer setUv1(int u,int v){out.setUv1(u,v);return this;}
     @Override public VertexConsumer setUv2(int u,int v){out.setUv2(u,v);return this;}
+// @since 26.3
     @Override public VertexConsumer setUv3(float u,float v){out.setUv3(u,v);return this;}
+// @end
     @Override public VertexConsumer setNormal(float x,float y,float z){out.setNormal(x,y,z);return this;}
     @Override public VertexConsumer setLineWidth(float w){out.setLineWidth(w);return this;}
 }
